@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
 import ir.arsin.ultimatecardash.hardware.AudioAndMediaEngine
+import ir.arsin.ultimatecardash.hardware.AudioDspEngine
 import ir.arsin.ultimatecardash.hardware.CanObdEngine
 import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
 import ir.arsin.ultimatecardash.hardware.GodwitDialUsbManager
@@ -68,6 +69,12 @@ class DashViewModel(private val appContext: Context) {
             parkSafetyLockEnabled = prefs.parkSafetyLock,
             llmEndpointUrl = prefs.llmEndpointUrl,
             offlineTilesPath = prefs.offlineTilesPath,
+            obd = VehicleObdState(profile = prefs.obdProfile),
+            dsp = AudioDspState(
+                enabled = prefs.dspEnabled,
+                bassBoostPct = prefs.dspBassPct,
+                virtualizerPct = prefs.dspVirtPct
+            ),
             trip = TripComputerState(
                 tripAKm = prefs.tripAKm,
                 tripBKm = prefs.tripBKm
@@ -148,15 +155,32 @@ class DashViewModel(private val appContext: Context) {
         _state.update { it.copy(level = lvl) }
     }
 
-    val obdEngine = CanObdEngine(appContext, scope) { obd ->
-        _state.update { st ->
-            val lowVoltAlert = st.smartRules.lowVoltageGuardEnabled && obd.batteryVolts in 6.0f..st.smartRules.lowVoltageThreshold
-            st.copy(
-                obd = obd,
-                alertMessage = if (lowVoltAlert) "Low Car Battery (${"%.1f".format(obd.batteryVolts)}V) — Start engine!" else ""
-            )
+    private val dspEngine = AudioDspEngine()
+
+    val obdEngine = CanObdEngine(
+        context = appContext,
+        scope = scope,
+        onStateUpdate = { obd ->
+            _state.update { st ->
+                val lowVoltAlert = st.smartRules.lowVoltageGuardEnabled && obd.batteryVolts in 6.0f..st.smartRules.lowVoltageThreshold
+                val hotEngineAlert = obd.coolantTempC >= 103
+                val alert = when {
+                    hotEngineAlert -> "ENGINE OVERHEAT (${obd.coolantTempC}°C) — Pull over safely!"
+                    lowVoltAlert -> "Low Car Battery (${"%.1f".format(obd.batteryVolts)}V) — Start engine!"
+                    else -> ""
+                }
+                st.copy(
+                    obd = obd.copy(profile = st.obd.profile),
+                    alertMessage = alert
+                )
+            }
+        },
+        onTerminalLine = { line ->
+            _state.update { st ->
+                st.copy(obdTerminalLines = (st.obdTerminalLines + line).takeLast(40))
+            }
         }
-    }
+    )
 
     private val voiceEngine = VoiceAssistantEngine(
         context = appContext,
@@ -206,6 +230,9 @@ class DashViewModel(private val appContext: Context) {
         }
         applyAutoNightIfEnabled()
         voiceEngine.initTts()
+        dspEngine.attach(0)
+        val initDsp = _state.value.dsp
+        dspEngine.applyState(initDsp.enabled, initDsp.bandsDb, initDsp.bassBoostPct, initDsp.virtualizerPct)
         locationEngine.start()
         levelEngine.start()
         if (AddonModuleId.USB_ROTARY_DIALS in _state.value.enabledAddons) {
@@ -230,6 +257,7 @@ class DashViewModel(private val appContext: Context) {
         dialUsbManager.stop()
         obdEngine.disconnect()
         audioEngine.release()
+        dspEngine.release()
         voiceEngine.release()
         scope.cancel()
     }
@@ -485,26 +513,104 @@ class DashViewModel(private val appContext: Context) {
         }
     }
 
+    // --- Peugeot 206 / OBD-II Profile, Terminal, DSP Equalizer & Windshield HUD ---
+
+    fun setObdProfile(profile: ObdVehicleProfile) {
+        prefs.obdProfile = profile
+        _state.update { it.copy(obd = it.obd.copy(profile = profile)) }
+        showToast("OBD Profile: ${profile.shortName}")
+    }
+
+    fun connectObdWithCurrentProfile(macAddress: String) {
+        obdEngine.connectBluetoothElm327(macAddress, _state.value.obd.profile) { msg ->
+            scope.launch { showToast(msg) }
+        }
+    }
+
+    fun sendObdTerminalCmd(cmd: String) = obdEngine.sendCustomTerminalCommand(cmd)
+
+    fun setDspEnabled(enabled: Boolean) {
+        prefs.dspEnabled = enabled
+        _state.update { it.copy(dsp = it.dsp.copy(enabled = enabled)) }
+        applyCurrentDsp()
+    }
+
+    fun applyDspPreset(name: String, bands: List<Int>) {
+        _state.update { it.copy(dsp = it.dsp.copy(enabled = true, presetName = name, bandsDb = bands)) }
+        applyCurrentDsp()
+        showToast("DSP Preset: $name")
+    }
+
+    fun setDspBand(index: Int, db: Int) {
+        _state.update { st ->
+            val updated = st.dsp.bandsDb.toMutableList()
+            if (index in updated.indices) updated[index] = db.coerceIn(-12, 12)
+            st.copy(dsp = st.dsp.copy(presetName = "Custom", bandsDb = updated))
+        }
+        applyCurrentDsp()
+    }
+
+    fun setDspBassBoost(pct: Int) {
+        val v = pct.coerceIn(0, 100)
+        prefs.dspBassPct = v
+        _state.update { it.copy(dsp = it.dsp.copy(bassBoostPct = v)) }
+        applyCurrentDsp()
+    }
+
+    fun setDspVirtualizer(pct: Int) {
+        val v = pct.coerceIn(0, 100)
+        prefs.dspVirtPct = v
+        _state.update { it.copy(dsp = it.dsp.copy(virtualizerPct = v)) }
+        applyCurrentDsp()
+    }
+
+    private fun applyCurrentDsp() {
+        val d = _state.value.dsp
+        dspEngine.applyState(d.enabled, d.bandsDb, d.bassBoostPct, d.virtualizerPct)
+    }
+
+    fun toggleHudMirror() {
+        _state.update { it.copy(hud = it.hud.copy(mirroredForWindshield = !it.hud.mirroredForWindshield)) }
+    }
+
+    fun cycleHudColor() {
+        _state.update { it.copy(hud = it.hud.copy(colorIndex = (it.hud.colorIndex + 1) % 4)) }
+    }
+
     fun scanDtcFaultCodes() {
-        showToast("Scanning ECU for OBD-II Diagnostic Trouble Codes...")
-        scope.launch {
-            delay(900)
-            val codes = if (_state.value.obd.connected) {
-                emptyList()
-            } else {
-                listOf(
-                    DtcFaultCode("P0171", "System Too Lean (Bank 1) — Demo Preview", "WARN"),
-                    DtcFaultCode("P0420", "Catalyst System Efficiency Below Threshold — Demo Preview", "WARN")
-                )
+        if (_state.value.obd.connected) {
+            showToast("Reading live Mode 03 DTCs from ECU...")
+            obdEngine.readStoredDtcs { codes ->
+                scope.launch {
+                    _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = codes)) }
+                    showToast(if (codes.isEmpty()) "ECU Clean · 0 Fault Codes (MIL OFF)" else "${codes.size} ECU Fault Codes found")
+                }
             }
+            return
+        }
+        showToast("Demo DTC scan (Connect ELM327 for live Peugeot 206 ECU read)")
+        scope.launch {
+            delay(700)
+            val codes = listOf(
+                DtcFaultCode("P0171", "System Too Lean (Bank 1) — Demo Preview", "WARN"),
+                DtcFaultCode("P0420", "Catalyst System Efficiency Below Threshold — Demo Preview", "WARN")
+            )
             _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = codes)) }
-            showToast(if (codes.isEmpty()) "ECU Clean · 0 Fault Codes (MIL OFF)" else "${codes.size} DTC codes found")
         }
     }
 
     fun clearDtcFaultCodes() {
-        _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = emptyList())) }
-        showToast("OBD-II Fault Codes cleared")
+        if (_state.value.obd.connected) {
+            obdEngine.clearStoredDtcs { ok ->
+                scope.launch {
+                    if (ok) _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = emptyList())) }
+                    showToast(if (ok) "Mode 04 sent · ECU Fault Codes cleared!" else "Clear failed — check ignition ON")
+                }
+            }
+        } else {
+            _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = emptyList())) }
+            showToast("OBD-II Fault Codes cleared")
+        }
     }
 
     fun resetMaintenanceItem(id: String) {

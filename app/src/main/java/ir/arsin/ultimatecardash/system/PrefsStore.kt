@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import ir.arsin.ultimatecardash.core.AddonModuleId
 import ir.arsin.ultimatecardash.core.DashAccentPreset
+import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.core.SpeedometerStyle
 
@@ -36,8 +37,24 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putBoolean("metric_units", value).apply()
 
     var vehicleName: String
-        get() = prefs.getString("vehicle_name", "Arsin GT") ?: "Arsin GT"
+        get() = prefs.getString("vehicle_name", "Peugeot 206") ?: "Peugeot 206"
         set(value) = prefs.edit().putString("vehicle_name", value).apply()
+
+    var obdProfile: ObdVehicleProfile
+        get() = ObdVehicleProfile.fromId(prefs.getString("obd_profile", "206_tu5_can") ?: "206_tu5_can")
+        set(value) = prefs.edit().putString("obd_profile", value.id).apply()
+
+    var dspEnabled: Boolean
+        get() = prefs.getBoolean("dsp_enabled", true)
+        set(value) = prefs.edit().putBoolean("dsp_enabled", value).apply()
+
+    var dspBassPct: Int
+        get() = prefs.getInt("dsp_bass", 35)
+        set(value) = prefs.edit().putInt("dsp_bass", value).apply()
+
+    var dspVirtPct: Int
+        get() = prefs.getInt("dsp_virt", 25)
+        set(value) = prefs.edit().putInt("dsp_virt", value).apply()
 
     var autoNightByClock: Boolean
         get() = prefs.getBoolean("auto_night_clock", true)

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
 import ir.arsin.ultimatecardash.core.LocalDashPalette
@@ -88,7 +89,7 @@ fun MediaMusicApp(state: DashUiState, vm: DashViewModel) {
                         backgroundColor = p.track,
                         foregroundColor = p.tx,
                         icon = Icons.Rounded.Equalizer,
-                        onClick = { vm.launchNativeDsp() }
+                        onClick = { vm.openApp(DashAppId.DSP) }
                     )
                 }
 

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalGasStation
@@ -70,6 +72,8 @@ fun appIconFor(app: DashAppId): ImageVector = when (app) {
     DashAppId.TPMS -> Icons.Rounded.TireRepair
     DashAppId.TRIP -> Icons.Rounded.LocalGasStation
     DashAppId.ENERGY -> Icons.Rounded.BatteryChargingFull
+    DashAppId.DSP -> Icons.Rounded.GraphicEq
+    DashAppId.HUD -> Icons.Rounded.Flip
     DashAppId.WATER -> Icons.Rounded.WaterDrop
     DashAppId.LEVEL -> Icons.Rounded.Explore
     DashAppId.TRACK -> Icons.Rounded.Flag

@@ -40,6 +40,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.font.FontFamily
+import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
 import ir.arsin.ultimatecardash.core.LocalDashPalette
@@ -274,72 +280,144 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
     }
 }
 
-/** Energy, Solar, House Battery & Live OBD-II Telemetry App */
+/** Energy, Solar, House Battery & Live Peugeot 206 Iranize OBD-II Pro Telemetry + CAN Sniffer Terminal */
 @Composable
 fun EnergyObdApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val obd = state.obd
     val pairedDevices = remember(state.activeApp) { vm.obdEngine.listPairedObdDevices() }
+    var showTerminal by remember { mutableStateOf(false) }
+    var customCmd by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text(tr("Vehicle OBD-II & Energy Telemetry", "تله‌متری OBD-II و سیستم برق"), color = p.tx, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("${tr("Source", "منبع")}: ${obd.transport}", color = if (obd.connected) p.acc else p.tx2, fontSize = 13.sp)
+                Text(tr("OBD-II Pro (Peugeot 206 Ready) & Energy", "دیاگ پیشرفته OBD-II (پژو ۲۰۶ ایرانیزه) و انرژی"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("${obd.transport} · Chip: ${obd.adapterChipInfo}", color = if (obd.connected) p.acc else p.tx2, fontSize = 12.sp)
             }
-            if (obd.connected) {
-                DashActionButton(label = tr("Disconnect OBD", "قطع OBD"), danger = true, height = 42.dp, onClick = { vm.obdEngine.disconnect() })
-            } else {
-                val first = pairedDevices.firstOrNull()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DashActionButton(
-                    label = if (first != null) "Connect ${first.first}" else tr("Pair ELM327 in BT Settings", "جفت‌سازی ELM327"),
-                    accent = true,
-                    height = 42.dp,
-                    onClick = {
-                        if (first != null) {
-                            vm.obdEngine.connectBluetoothElm327(first.second) { msg -> vm.showToast(msg) }
-                        } else {
-                            vm.showToast("Pair a Bluetooth ELM327 OBD-II adapter in Android Bluetooth settings first")
+                    label = if (showTerminal) tr("Live Gauges", "نمای گیج‌ها") else tr("AT / CAN Sniffer", "ترمینال CAN"),
+                    icon = Icons.Rounded.Terminal,
+                    accent = showTerminal,
+                    height = 40.dp,
+                    onClick = { showTerminal = !showTerminal }
+                )
+                if (obd.connected) {
+                    DashActionButton(label = tr("Disconnect", "قطع اتصال"), danger = true, height = 40.dp, onClick = { vm.obdEngine.disconnect() })
+                } else {
+                    val first = pairedDevices.firstOrNull()
+                    DashActionButton(
+                        label = if (first != null) "Connect ${first.first}" else tr("Pair ELM327 v1.5", "جفت‌سازی ELM327"),
+                        accent = true,
+                        height = 40.dp,
+                        onClick = {
+                            if (first != null) {
+                                vm.connectObdWithCurrentProfile(first.second)
+                            } else {
+                                vm.showToast("Pair an ELM327 v1.5 (PIC18F25K80) adapter in Android Bluetooth settings first")
+                            }
                         }
-                    }
+                    )
+                }
+            }
+        }
+
+        // Peugeot 206 Iranize & Generic OBD Profile Selector Strip
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(ObdVehicleProfile.entries) { prof ->
+                val sel = obd.profile == prof
+                DashPill(
+                    text = prof.shortName,
+                    backgroundColor = if (sel) p.acc else p.track,
+                    foregroundColor = if (sel) p.onAcc else p.tx,
+                    onClick = { vm.setObdProfile(prof) }
                 )
             }
         }
 
-        // Primary 4 OBD-II Live Gauges
-        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ObdGaugeCard("ENGINE RPM", "${obd.rpm}", "rpm", obd.rpm / 7000f, p.cool, Modifier.weight(1f).fillMaxHeight())
-            ObdGaugeCard("COOLANT", "${obd.coolantTempC}", "°C", (obd.coolantTempC / 120f).coerceIn(0f, 1f), if (obd.coolantTempC > 102) p.heat else p.acc, Modifier.weight(1f).fillMaxHeight())
-            ObdGaugeCard("BATTERY", "%.1f".format(obd.batteryVolts), "V", ((obd.batteryVolts - 10f) / 5f).coerceIn(0f, 1f), if (obd.batteryVolts < 11.8f) p.heat else p.acc, Modifier.weight(1f).fillMaxHeight())
-            ObdGaugeCard("FUEL / THROTTLE", "${obd.fuelPct}%", "TPS ${obd.throttlePct}%", obd.fuelPct / 100f, p.warn, Modifier.weight(1f).fillMaxHeight())
-        }
+        if (showTerminal) {
+            // Live Interactive ELM327 AT / CAN Sniffer Terminal (for reverse-engineering 206 EcoMux Body CAN!)
+            DashCard(modifier = Modifier.fillMaxWidth().weight(1f), radius = 20.dp) {
+                Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("ATI", "ATRV", "ATSP6", "ATH1", "010B", "03", "ATMA").forEach { quick ->
+                            DashPill(quick, p.track, p.cool, onClick = { vm.sendObdTerminalCmd(quick) })
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        items(state.obdTerminalLines) { line ->
+                            Text(line, color = p.acc, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = customCmd,
+                            onValueChange = { customCmd = it },
+                            placeholder = { Text("AT command or OBD PID (e.g. ATSH7E0, 010C, ATMA)...", color = p.tx2, fontSize = 12.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
+                            modifier = Modifier.weight(1f)
+                        )
+                        DashActionButton(
+                            label = "Send",
+                            accent = true,
+                            height = 46.dp,
+                            onClick = {
+                                vm.sendObdTerminalCmd(customCmd)
+                                customCmd = ""
+                            }
+                        )
+                    }
+                }
+            }
+        } else {
+            // Primary 4 OBD-II Live Gauges
+            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ObdGaugeCard("ENGINE RPM", "${obd.rpm}", "Load ${obd.engineLoadPct}%", obd.rpm / 6800f, p.cool, Modifier.weight(1f).fillMaxHeight())
+                ObdGaugeCard("COOLANT", "${obd.coolantTempC}°", "IAT ${obd.iatC}°C", (obd.coolantTempC / 120f).coerceIn(0f, 1f), if (obd.coolantTempC > 100) p.heat else p.acc, Modifier.weight(1f).fillMaxHeight())
+                ObdGaugeCard("BATTERY", "%.1fV".format(obd.batteryVolts), "O2 ${"%.2f".format(obd.o2Volts)}V", ((obd.batteryVolts - 10f) / 5f).coerceIn(0f, 1f), if (obd.batteryVolts < 11.8f) p.heat else p.acc, Modifier.weight(1f).fillMaxHeight())
+                ObdGaugeCard("FUEL (${obd.profile.displacementLiters}L)", "%.1f".format(obd.instantFuelLPer100), "L/100 · ${"%.1f".format(obd.instantFuelLh)} L/h", (obd.instantFuelLPer100 / 18f).coerceIn(0f, 1f), p.warn, Modifier.weight(1f).fillMaxHeight())
+            }
 
-        // Camper / Overland House Battery & Solar strip (TrailCurrent Bus)
-        DashCard(modifier = Modifier.fillMaxWidth(), radius = 22.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(tr("HOUSE BATTERY (TRAILCURRENT)", "باتری کمپر / کمکی"), color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("${obd.houseBatterySoc}%", style = tabularNumberStyle(28f, FontWeight.ExtraBold, p.acc))
-                }
-                Column {
-                    Text("SOLAR IN", color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("+${obd.solarWatts} W", style = tabularNumberStyle(22f, FontWeight.Bold, p.warn))
-                }
-                Column {
-                    Text("DC LOAD", color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("-${obd.loadWatts} W", style = tabularNumberStyle(22f, FontWeight.Bold, p.cool))
-                }
-                Column {
-                    Text("NET FLOW", color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    val net = obd.solarWatts - obd.loadWatts
-                    Text("${if (net >= 0) "+" else ""}$net W", style = tabularNumberStyle(22f, FontWeight.Bold, if (net >= 0) p.acc else p.heat))
+            // Extended 206 ECU Sensor Strip (MAP, Timing, STFT/LTFT, TPS, Solar/House)
+            DashCard(modifier = Modifier.fillMaxWidth(), radius = 20.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("MAP (010B)", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("${obd.mapKpa} kPa", style = tabularNumberStyle(18f, FontWeight.ExtraBold, p.cool))
+                    }
+                    Column {
+                        Text("TPS (0111)", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("${obd.throttlePct}%", style = tabularNumberStyle(18f, FontWeight.ExtraBold, p.acc))
+                    }
+                    Column {
+                        Text("TIMING (010E)", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("${"%.1f".format(obd.timingAdvanceDeg)}°", style = tabularNumberStyle(18f, FontWeight.ExtraBold, p.tx))
+                    }
+                    Column {
+                        Text("STFT / LTFT", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("%+.1f / %+.1f%%".format(obd.stftPct, obd.ltftPct), style = tabularNumberStyle(15f, FontWeight.Bold, p.warn))
+                    }
+                    Column {
+                        Text("HOUSE / SOLAR", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("${obd.houseBatterySoc}% · +${obd.solarWatts}W", style = tabularNumberStyle(15f, FontWeight.Bold, p.acc))
+                    }
                 }
             }
         }

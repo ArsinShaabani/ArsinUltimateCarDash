@@ -26,6 +26,7 @@ import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.ui.apps.AircraftScopeApp
 import ir.arsin.ultimatecardash.ui.apps.AmbientApp
 import ir.arsin.ultimatecardash.ui.apps.AndroidAppDrawerApp
+import ir.arsin.ultimatecardash.ui.apps.AudioDspApp
 import ir.arsin.ultimatecardash.ui.apps.CamerasApp
 import ir.arsin.ultimatecardash.ui.apps.ClimateApp
 import ir.arsin.ultimatecardash.ui.apps.EnergyObdApp
@@ -46,6 +47,7 @@ import ir.arsin.ultimatecardash.ui.apps.TripComputerApp
 import ir.arsin.ultimatecardash.ui.apps.VideosApp
 import ir.arsin.ultimatecardash.ui.apps.WaterTanksApp
 import ir.arsin.ultimatecardash.ui.apps.WeatherApp
+import ir.arsin.ultimatecardash.ui.apps.WindshieldHudApp
 import ir.arsin.ultimatecardash.ui.chrome.AssistantBannerOverlay
 import ir.arsin.ultimatecardash.ui.chrome.BottomBar
 import ir.arsin.ultimatecardash.ui.chrome.DashPill
@@ -69,8 +71,9 @@ fun HeadUnitScreen(
     activity: Activity
 ) {
     val p = LocalDashPalette.current
+    val isHud = !state.launcherOpen && state.activeApp == DashAppId.HUD
     val fullBleed = !state.launcherOpen &&
-        (state.activeApp == DashAppId.NAV || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
+        (state.activeApp == DashAppId.NAV || isHud || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
 
     Box(
         modifier = Modifier
@@ -106,6 +109,8 @@ fun HeadUnitScreen(
                     DashAppId.TPMS -> TpmsAndHealthApp(state, vm)
                     DashAppId.TRIP -> TripComputerApp(state, vm)
                     DashAppId.ENERGY -> EnergyObdApp(state, vm)
+                    DashAppId.DSP -> AudioDspApp(state, vm)
+                    DashAppId.HUD -> WindshieldHudApp(state, vm)
                     DashAppId.WATER -> WaterTanksApp(state, vm)
                     DashAppId.LEVEL -> LevelingApp(state, vm)
                     DashAppId.TRACK -> TrackDragApp(state, vm)
@@ -123,6 +128,7 @@ fun HeadUnitScreen(
         // Optional Always-Floating On-Screen Haptic Rotary Dials over any non-fullscreen app
         if (state.onScreenKnobsMode == OnScreenKnobsMode.ALWAYS_VISIBLE &&
             !state.videoFullscreen &&
+            !isHud &&
             !state.launcherOpen
         ) {
             OnScreenRotaryDial(
@@ -149,8 +155,8 @@ fun HeadUnitScreen(
             )
         }
 
-        // Top StatusBar & Bottom Bar (hidden only during fullscreen video)
-        if (!state.videoFullscreen) {
+        // Top StatusBar & Bottom Bar (hidden only during fullscreen video or Night HUD projection)
+        if (!state.videoFullscreen && !isHud) {
             StatusBar(
                 state = state,
                 onToggleBlackout = { vm.toggleScreenBlackout() },

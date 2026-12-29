@@ -6,6 +6,7 @@ import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.IntentsEngine
 import ir.arsin.ultimatecardash.core.KnobScale
 import ir.arsin.ultimatecardash.core.KnobState
+import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.core.RingEngine
 import ir.arsin.ultimatecardash.core.SpeedometerStyle
@@ -113,7 +114,35 @@ class CoreAndHardwareTests {
         assertEquals(DashAccentPreset.CYAN, DashAccentPreset.fromId("cyan"))
         assertEquals(OnScreenKnobsMode.ALWAYS_VISIBLE, OnScreenKnobsMode.fromId("always"))
         assertEquals(SpeedometerStyle.DUAL_SPORT, SpeedometerStyle.fromId("sport"))
-        // 23 total automotive apps including Cockpit Home, TPMS & Health, and Trip Computer
-        assertEquals(23, DashAppId.entries.size)
+        // 25 total automotive apps including Cockpit Home, TPMS, Trip, Audio DSP EQ, and Night HUD
+        assertEquals(25, DashAppId.entries.size)
+    }
+
+    @Test
+    fun peugeot206IranizeObdExtendedPidsFuelAndDtcWork() {
+        assertEquals(36, CanObdCodec.parseElmMapKpa("41 0B 24"))
+        assertEquals(30, CanObdCodec.parseElmIatC("41 0F 46"))
+        assertEquals(14.0f, CanObdCodec.parseElmTimingAdvanceDeg("41 0E 9C")!!, 0.1f)
+        assertEquals(0.45f, CanObdCodec.parseElmO2Volts("41 14 5A 80")!!, 0.01f)
+        assertEquals(13.95f, CanObdCodec.parseElmControlModuleVolts("41 42 36 7E")!!, 0.05f)
+
+        // Speed-Density TU5 (1.587L) cruising @ 2800 RPM, 55 kPa MAP, 30°C IAT -> ~5.5-8.5 L/h
+        val lh = CanObdCodec.estimateInstantFuelLh(
+            rpm = 2800,
+            mapKpa = 55,
+            iatC = 30,
+            displacementLiters = ObdVehicleProfile.PEUGEOT_206_TU5_CAN.displacementLiters
+        )
+        assertTrue(lh in 4.0f..9.5f)
+        val l100 = CanObdCodec.estimateFuelLPer100Km(lh, speedKmh = 90)
+        assertTrue(l100 in 4.5f..10.5f)
+
+        // Real Mode 03 DTC parser: "43 01 71 04 20" -> P0171 & P0420
+        val dtcs = CanObdCodec.parseElmDtcCodes("43 01 71 04 20 00 00 >")
+        assertEquals(2, dtcs.size)
+        assertEquals("P0171", dtcs[0].code)
+        assertEquals("P0420", dtcs[1].code)
+        assertTrue(ObdVehicleProfile.PEUGEOT_206_TU5_CAN.initCommands.contains("ATSP6"))
+        assertTrue(ObdVehicleProfile.PEUGEOT_206_KWP_FAST.initCommands.contains("ATSP5"))
     }
 }

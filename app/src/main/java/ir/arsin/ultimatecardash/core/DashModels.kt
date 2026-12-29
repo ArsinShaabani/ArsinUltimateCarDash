@@ -12,6 +12,8 @@ enum class DashAppId(val id: String, val labelEn: String, val labelFa: String, v
     TPMS("tpms", "TPMS & Health", "لاستیک و سلامت"),
     TRIP("trip", "Trip & Fuel", "سفر و سوخت"),
     ENERGY("energy", "Energy & OBD", "انرژی و دیاگ"),
+    DSP("dsp", "Audio DSP EQ", "اکولایزر DSP"),
+    HUD("hud", "Night HUD", "هداپ شیشه (HUD)"),
     TRACK("track", "Track 0-100", "تست شتاب"),
     LEVEL("level", "Leveling", "شیب‌سنج"),
     TRAILS("trails", "GPX Trails", "مسیرهای GPX"),
@@ -50,6 +52,75 @@ enum class SpeedometerStyle(val id: String, val labelEn: String, val labelFa: St
         fun fromId(id: String): SpeedometerStyle = entries.firstOrNull { it.id == id } ?: MODERN_ARC
     }
 }
+
+/**
+ * Built-in OBD-II Vehicle & ECU Profiles — includes dedicated Iranian Peugeot 206 (EcoMux) init strings
+ * and exact TU5 (1.587L) / TU3 (1.360L) displacement for Speed-Density fuel consumption.
+ */
+enum class ObdVehicleProfile(
+    val id: String,
+    val shortName: String,
+    val labelFa: String,
+    val displacementLiters: Float,
+    val initCommands: List<String>
+) {
+    PEUGEOT_206_TU5_CAN(
+        id = "206_tu5_can",
+        shortName = "206 Iranize TU5 · CAN",
+        labelFa = "۲۰۶ ایرانیزه TU5 (اکوماکس CAN)",
+        displacementLiters = 1.587f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATSH7E0", "ATAT1", "ATAL", "ATST32")
+    ),
+    PEUGEOT_206_TU3_CAN(
+        id = "206_tu3_can",
+        shortName = "206 Iranize TU3 · CAN",
+        labelFa = "۲۰۶ ایرانیزه TU3 (اکوماکس CAN)",
+        displacementLiters = 1.360f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATSH7E0", "ATAT1", "ATAL", "ATST32")
+    ),
+    PEUGEOT_206_KWP_FAST(
+        id = "206_kwp_fast",
+        shortName = "206 ME7.4.4 / J34P · KWP",
+        labelFa = "۲۰۶ بوش ME7.4.4/5 (KWP2000)",
+        displacementLiters = 1.587f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP5", "ATIIA13", "ATIB96", "ATST32")
+    ),
+    PEUGEOT_206_KWP_SLOW(
+        id = "206_kwp_slow",
+        shortName = "206 Legacy K-Line · Slow",
+        labelFa = "۲۰۶ قدیمی خط K (Slow Init)",
+        displacementLiters = 1.360f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP4", "ATSH8110F1", "ATIIA13")
+    ),
+    GENERIC_AUTO(
+        id = "generic_auto",
+        shortName = "Generic OBD-II Auto",
+        labelFa = "عمومی خودکار (OBD-II Auto)",
+        displacementLiters = 1.600f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP0")
+    );
+
+    companion object {
+        fun fromId(id: String): ObdVehicleProfile = entries.firstOrNull { it.id == id } ?: PEUGEOT_206_TU5_CAN
+    }
+}
+
+@Immutable
+data class AudioDspState(
+    val enabled: Boolean = true,
+    val presetName: String = "Balanced",
+    val bandsDb: List<Int> = listOf(2, 1, 0, 2, 3), // 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz (-12..+12 dB)
+    val bassBoostPct: Int = 35,
+    val virtualizerPct: Int = 25
+)
+
+@Immutable
+data class HudMirrorState(
+    val mirroredForWindshield: Boolean = true,
+    val colorIndex: Int = 0, // 0=Emerald, 1=Cyan, 2=Amber, 3=Crimson
+    val showRpmBar: Boolean = true,
+    val showNavCue: Boolean = true
+)
 
 /** Optional plug-in hardware modules (0% CPU/RAM when disabled!) */
 enum class AddonModuleId(
@@ -313,11 +384,22 @@ data class ClimateState(
 data class VehicleObdState(
     val connected: Boolean = false,
     val transport: String = "Standby (GPS Active)",
+    val adapterChipInfo: String = "Not Connected",
+    val profile: ObdVehicleProfile = ObdVehicleProfile.PEUGEOT_206_TU5_CAN,
     val rpm: Int = 820,
     val speedKmh: Int = 0,
     val coolantTempC: Int = 88,
     val batteryVolts: Float = 13.8f,
     val throttlePct: Int = 14,
+    val engineLoadPct: Int = 24,
+    val mapKpa: Int = 34,
+    val iatC: Int = 31,
+    val timingAdvanceDeg: Float = 12.5f,
+    val stftPct: Float = 1.6f,
+    val ltftPct: Float = -0.8f,
+    val o2Volts: Float = 0.45f,
+    val instantFuelLh: Float = 0.8f,
+    val instantFuelLPer100: Float = 7.4f,
     val fuelPct: Int = 74,
     val houseBatterySoc: Int = 86,
     val solarWatts: Int = 240,
@@ -441,6 +523,12 @@ data class DashUiState(
     val rightKnob: KnobState = KnobState(1, "Cockpit", "GAUGE", "ARC", "", "Style", "Press · Gauge / Hold · Theme"),
     val gps: GpsState = GpsState(),
     val obd: VehicleObdState = VehicleObdState(),
+    val obdTerminalLines: List<String> = listOf(
+        "Arsin OBD-II Terminal Ready · Select Peugeot 206 Iranize profile & connect ELM327 v1.5 (PIC18F25K80)",
+        "Quick Sniffer commands: ATI · ATSP6 · ATH1 · ATCAF0 · ATMA"
+    ),
+    val dsp: AudioDspState = AudioDspState(),
+    val hud: HudMirrorState = HudMirrorState(),
     val tpms: TpmsAndHealthState = TpmsAndHealthState(),
     val trip: TripComputerState = TripComputerState(),
     val smartRules: SmartAutomationState = SmartAutomationState(),
