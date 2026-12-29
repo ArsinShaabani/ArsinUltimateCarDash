@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Arsin CarDash</string>
+    <string name="device_admin_label">Arsin CarDash Kiosk Controller</string>
+    <string name="device_admin_desc">Enables dedicated automotive kiosk lock, boot auto-start, and safe background service optimization.</string>
+</resources>

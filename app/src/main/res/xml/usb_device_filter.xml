@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Espressif TinyUSB (Elecrow CrowPanel 1.28" & Waveshare ESP32-S3 Knob 1.8" Godwit Dials) -->
+    <usb-device vendor-id="12346" />
+    <!-- Generic TinyUSB / Godwit Vendor HID -->
+    <usb-device vendor-id="51966" />
+    <!-- CANable / gs_usb / SLCAN STM32 & ESP32 USB-CAN adapters -->
+    <usb-device vendor-id="7504" product-id="24673" />
+    <usb-device vendor-id="4292" />
+    <usb-device vendor-id="6790" />
+    <!-- Realtek RTL2832U / Nooelec NESDR SMArt RTL-SDR -->
+    <usb-device vendor-id="3034" product-id="10296" />
+    <usb-device vendor-id="3034" product-id="10290" />
+</resources>

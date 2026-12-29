@@ -1,0 +1,1198 @@
+package ir.arsin.ultimatecardash.core
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.net.wifi.WifiManager
+import ir.arsin.ultimatecardash.hardware.AudioAndMediaEngine
+import ir.arsin.ultimatecardash.hardware.CanObdEngine
+import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
+import ir.arsin.ultimatecardash.hardware.GodwitDialUsbManager
+import ir.arsin.ultimatecardash.hardware.HeadUnitMcuBridge
+import ir.arsin.ultimatecardash.hardware.LevelSensorEngine
+import ir.arsin.ultimatecardash.hardware.LocationAndTrackEngine
+import ir.arsin.ultimatecardash.hardware.VoiceAssistantEngine
+import ir.arsin.ultimatecardash.system.KioskAndDebloatManager
+import ir.arsin.ultimatecardash.system.PrefsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Central state & hardware orchestrator for ArsinUltimateCarDash.
+ * Unifies Godwit's dual-encoder arbitration with real Android 8+ car hardware engines.
+ */
+class DashViewModel(private val appContext: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val prefs = PrefsStore(appContext)
+    val mcuBridge = HeadUnitMcuBridge(appContext)
+    val kioskManager = KioskAndDebloatManager(appContext, prefs, mcuBridge)
+
+    private val _state = MutableStateFlow(
+        DashUiState(
+            darkTheme = prefs.darkTheme,
+            persian = prefs.persian,
+            metricUnits = prefs.metricUnits,
+            safetyNoticeVisible = prefs.showSafetyNoticeOnBoot,
+            parkSafetyLockEnabled = prefs.parkSafetyLock,
+            llmEndpointUrl = prefs.llmEndpointUrl,
+            offlineTilesPath = prefs.offlineTilesPath
+        )
+    )
+    val state: StateFlow<DashUiState> = _state.asStateFlow()
+
+    private val audioEngine = AudioAndMediaEngine(appContext) { playing, idx ->
+        _state.update { it.copy(isMusicPlaying = playing, currentTrackIndex = idx, activeAudioSource = if (playing) "Media" else it.activeAudioSource) }
+        refreshKnobs()
+    }
+
+    private val locationEngine = LocationAndTrackEngine(
+        context = appContext,
+        onGpsUpdate = { gps ->
+            _state.update { st ->
+                val gear = if (gps.speedKmh > 4f) "D" else st.obd.gear
+                st.copy(
+                    gps = gps,
+                    obd = if (!st.obd.connected) st.obd.copy(speedKmh = gps.speedKmh.roundToInt(), gear = gear) else st.obd
+                )
+            }
+        },
+        onTrackUpdate = { track ->
+            track.bestZeroToHundredSec?.let { best ->
+                val prev = prefs.bestZeroToHundredSec
+                if (prev <= 0f || best < prev) prefs.bestZeroToHundredSec = best
+            }
+            _state.update { it.copy(track = track) }
+        },
+        onTrailProgress = { km ->
+            _state.update { it.copy(recordedTrailKm = km) }
+        }
+    )
+
+    private val levelEngine = LevelSensorEngine(appContext) { lvl ->
+        _state.update { it.copy(level = lvl) }
+    }
+
+    val obdEngine = CanObdEngine(appContext, scope) { obd ->
+        _state.update { it.copy(obd = obd) }
+    }
+
+    private val voiceEngine = VoiceAssistantEngine(
+        context = appContext,
+        scope = scope,
+        onListeningChanged = { listening ->
+            _state.update { it.copy(assistantListening = listening) }
+        },
+        onPartialText = { partial ->
+            _state.update { it.copy(assistantTranscript = partial) }
+        },
+        onFinalTranscript = { transcript ->
+            handleVoiceTranscript(transcript)
+        }
+    )
+
+    private val dialUsbManager = GodwitDialUsbManager(
+        context = appContext,
+        scope = scope,
+        onDialEvent = { side, kind, arg ->
+            scope.launch { handleRawDialEvent(side, kind, arg) }
+        },
+        onConnectionChanged = { left, right ->
+            _state.update { it.copy(leftDialConnected = left, rightDialConnected = right) }
+            refreshKnobs(pushToDials = true)
+        }
+    )
+
+    private var toastJob: Job? = null
+    private var volumeHudJob: Job? = null
+    private var callTimerJob: Job? = null
+    private var ringLoopJob: Job? = null
+    private var dialDownAt = longArrayOf(0L, 0L)
+    private var selectedLightChannel = 0
+    private var climateKnobMode = 0 // 0=Temp, 1=Fan, 2=Air, 3=Seat
+
+    fun start() {
+        levelEngine.setOffsets(prefs.pitchZeroOffset, prefs.rollZeroOffset)
+        _state.update {
+            it.copy(
+                volumeLevel = audioEngine.getSystemVolumePercent(),
+                track = it.track.copy(bestZeroToHundredSec = prefs.bestZeroToHundredSec.takeIf { b -> b > 0f })
+            )
+        }
+        voiceEngine.initTts()
+        locationEngine.start()
+        levelEngine.start()
+        dialUsbManager.start()
+        refreshSystemInfo()
+        refreshMediaLibraries()
+        refreshKnobs(pushToDials = true)
+        startRingLoop()
+    }
+
+    fun stop() {
+        ringLoopJob?.cancel()
+        locationEngine.stop()
+        levelEngine.stop()
+        dialUsbManager.stop()
+        obdEngine.disconnect()
+        audioEngine.release()
+        voiceEngine.release()
+        scope.cancel()
+    }
+
+    fun onPermissionsGranted() {
+        locationEngine.start()
+        refreshMediaLibraries()
+    }
+
+    fun refreshSystemInfo() {
+        scope.launch(Dispatchers.IO) {
+            val kioskState = kioskManager.inspectState(_state.value.kiosk.lastActionMessage)
+            val apps = mcuBridge.loadLaunchableApps()
+            val trails = locationEngine.loadSavedTrails()
+            val ssid = readWifiSsid()
+            _state.update {
+                it.copy(
+                    kiosk = kioskState,
+                    androidApps = apps,
+                    gpxTrails = if (trails.isNotEmpty()) trails else it.gpxTrails,
+                    wifiSsid = ssid
+                )
+            }
+        }
+    }
+
+    fun refreshMediaLibraries() {
+        scope.launch(Dispatchers.IO) {
+            val music = audioEngine.scanMusic()
+            val videos = audioEngine.scanVideos()
+            val photos = audioEngine.scanPhotos()
+            val effectiveTracks = music.ifEmpty {
+                listOf(
+                    MediaTrack(1, "Canyon Highway (Demo)", "Red Mesa", "Overland Sessions", 214_000L, ""),
+                    MediaTrack(2, "Midnight Autopilot (Demo)", "Arsin Synth", "OLED Drive", 198_000L, ""),
+                    MediaTrack(3, "Desert Horizon (Demo)", "TrailCurrent", "Godwit Mix", 242_000L, "")
+                )
+            }
+            audioEngine.setTracks(effectiveTracks)
+            _state.update {
+                it.copy(
+                    tracks = effectiveTracks,
+                    videos = videos,
+                    photos = photos
+                )
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readWifiSsid(): String = runCatching {
+        val wm = appContext.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val raw = wm?.connectionInfo?.ssid?.trim('"').orEmpty()
+        if (raw == "<unknown ssid>" || raw == "0x") "" else raw
+    }.getOrDefault("")
+
+    // --- Navigation & App Chrome ---
+
+    fun openApp(app: DashAppId) {
+        _state.update {
+            it.copy(
+                activeApp = app,
+                launcherOpen = false,
+                knobPanelSide = -1,
+                videoFullscreen = false
+            )
+        }
+        refreshKnobs(pushToDials = true)
+    }
+
+    fun toggleLauncher() {
+        _state.update {
+            it.copy(
+                launcherOpen = !it.launcherOpen,
+                knobPanelSide = -1,
+                videoFullscreen = false
+            )
+        }
+        refreshKnobs(pushToDials = true)
+    }
+
+    fun toggleKnobPanel(side: Int) {
+        _state.update { it.copy(knobPanelSide = if (it.knobPanelSide == side) -1 else side) }
+    }
+
+    fun closeOverlays(): Boolean {
+        val st = _state.value
+        return when {
+            st.screenBlackout -> {
+                _state.update { it.copy(screenBlackout = false) }
+                true
+            }
+            st.videoFullscreen -> {
+                _state.update { it.copy(videoFullscreen = false) }
+                true
+            }
+            st.knobPanelSide >= 0 -> {
+                _state.update { it.copy(knobPanelSide = -1) }
+                true
+            }
+            st.assistantListening || st.assistantReply.isNotBlank() -> {
+                dismissAssistant()
+                true
+            }
+            st.launcherOpen -> {
+                _state.update { it.copy(launcherOpen = false) }
+                true
+            }
+            st.activeApp != DashAppId.NAV -> {
+                openApp(DashAppId.NAV)
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun acceptSafetyNotice() {
+        _state.update { it.copy(safetyNoticeVisible = false) }
+    }
+
+    fun toggleScreenBlackout() {
+        _state.update { it.copy(screenBlackout = !it.screenBlackout) }
+    }
+
+    fun setDarkTheme(dark: Boolean) {
+        prefs.darkTheme = dark
+        _state.update { it.copy(darkTheme = dark) }
+        refreshKnobs(pushToDials = true)
+    }
+
+    fun setPersian(fa: Boolean) {
+        prefs.persian = fa
+        _state.update { it.copy(persian = fa) }
+        refreshKnobs(pushToDials = true)
+    }
+
+    fun setMetricUnits(metric: Boolean) {
+        prefs.metricUnits = metric
+        _state.update { it.copy(metricUnits = metric) }
+    }
+
+    fun setScreenDimPercent(pct: Int) {
+        _state.update { it.copy(screenDimPercent = pct.coerceIn(25, 100)) }
+    }
+
+    fun setParkSafetyLock(enabled: Boolean) {
+        prefs.parkSafetyLock = enabled
+        _state.update { it.copy(parkSafetyLockEnabled = enabled) }
+    }
+
+    fun setGearDemo(gear: String) {
+        _state.update { st ->
+            val nextApp = if (gear == "R") DashAppId.CAMS else st.activeApp
+            st.copy(
+                obd = st.obd.copy(gear = gear),
+                activeApp = nextApp,
+                activeCameraSlot = if (gear == "R") 0 else st.activeCameraSlot,
+                launcherOpen = if (gear == "R") false else st.launcherOpen
+            )
+        }
+        refreshKnobs(pushToDials = true)
+    }
+
+    fun showToast(msg: String) {
+        _state.update { it.copy(toastMessage = msg) }
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            delay(2800)
+            _state.update { it.copy(toastMessage = "") }
+        }
+    }
+
+    // --- Dual Rotary Encoder Arbitration (Physical USB Dials + Touch Panel + SWC) ---
+
+    private fun handleRawDialEvent(side: Int, kind: Int, arg: Int) {
+        when (kind) {
+            GodwitDialProtocol.EV_TURN -> actKnob(side, "turn", arg)
+            GodwitDialProtocol.EV_DOWN -> dialDownAt[side.coerceIn(0, 1)] = System.currentTimeMillis()
+            GodwitDialProtocol.EV_UP -> {
+                val heldMs = System.currentTimeMillis() - dialDownAt[side.coerceIn(0, 1)]
+                if (heldMs >= 520L) actKnob(side, "hold", 0) else actKnob(side, "press", 0)
+            }
+        }
+    }
+
+    fun actKnob(side: Int, action: String, delta: Int = 0) {
+        val st = _state.value
+        if (st.screenBlackout) {
+            _state.update { it.copy(screenBlackout = false) }
+            return
+        }
+        if (side == 0) {
+            handleLeftKnob(action, delta)
+        } else {
+            handleRightKnob(action, delta)
+        }
+        if (action == "turn") {
+            val haptic = (40 + abs(delta) * 35).coerceIn(40, 220)
+            dialUsbManager.sendHaptic(side, haptic)
+        }
+        refreshKnobs(pushToDials = true)
+    }
+
+    private fun handleLeftKnob(action: String, delta: Int) {
+        val st = _state.value
+        if (!st.launcherOpen && st.activeApp == DashAppId.CLIMATE) {
+            when (action) {
+                "turn" -> adjustClimateLeft(delta)
+                "press" -> climateKnobMode = (climateKnobMode + 1) % 4
+                "hold" -> toggleAc()
+            }
+            return
+        }
+        if (!st.launcherOpen && st.activeApp == DashAppId.AMBIENT) {
+            when (action) {
+                "turn" -> setAmbientHue((st.ambientHue + delta * 12f + 360f) % 360f)
+                "press" -> toggleAmbient()
+                "hold" -> setAmbientSaturation(if (st.ambientSat > 0.5f) 0.1f else 0.9f)
+            }
+            return
+        }
+        when (action) {
+            "turn" -> adjustVolume(delta * 4)
+            "press" -> toggleMute()
+            "hold" -> startVoiceAssistant()
+        }
+    }
+
+    private fun handleRightKnob(action: String, delta: Int) {
+        val st = _state.value
+        if (st.launcherOpen) {
+            val apps = DashAppId.entries
+            when (action) {
+                "turn" -> {
+                    val next = ((st.launcherSelectedIndex + delta) % apps.size + apps.size) % apps.size
+                    _state.update { it.copy(launcherSelectedIndex = next) }
+                }
+                "press" -> openApp(apps[st.launcherSelectedIndex.coerceIn(0, apps.lastIndex)])
+                "hold" -> toggleLauncher()
+            }
+            return
+        }
+
+        when (st.activeApp) {
+            DashAppId.NAV -> when (action) {
+                "turn" -> setMapZoom((st.mapZoom + delta * 0.6).coerceIn(3.0, 19.0))
+                "press" -> toggleMapHeadingUp()
+                "hold" -> toggleMap3d()
+            }
+            DashAppId.MEDIA -> when (action) {
+                "turn" -> if (delta > 0) nextTrack() else prevTrack()
+                "press" -> togglePlayPause()
+                "hold" -> toggleShuffle()
+            }
+            DashAppId.RADIO -> when (action) {
+                "turn" -> tuneRadioBy(delta * 0.1f)
+                "press" -> nextRadioPreset()
+                "hold" -> launchNativeRadio()
+            }
+            DashAppId.CLIMATE -> when (action) {
+                "turn" -> adjustClimateRight(delta)
+                "press" -> cycleFanSpeed()
+                "hold" -> toggleClimateSync()
+            }
+            DashAppId.LIGHTS -> when (action) {
+                "turn" -> {
+                    selectedLightChannel = ((selectedLightChannel + delta) % st.auxLights.size + st.auxLights.size) % st.auxLights.size
+                }
+                "press" -> toggleLightChannel(selectedLightChannel)
+                "hold" -> setAllLights(false)
+            }
+            DashAppId.AMBIENT -> when (action) {
+                "turn" -> setAmbientBrightness(st.ambientBrightness + delta * 10)
+                "press" -> toggleAmbient()
+                "hold" -> setAmbientHue(132f)
+            }
+            DashAppId.LEVEL -> when (action) {
+                "press", "hold" -> calibrateLevelZero()
+            }
+            DashAppId.TRACK -> when (action) {
+                "press" -> armDragTimer()
+                "hold" -> resetDragTimer()
+            }
+            DashAppId.CAMS -> when (action) {
+                "turn" -> selectCameraSlot(((st.activeCameraSlot + delta) % 4 + 4) % 4)
+                "press" -> toggleParkingLines()
+                "hold" -> launchNativeCamera()
+            }
+            else -> when (action) {
+                "turn" -> setScreenDimPercent(st.screenDimPercent + delta * 10)
+                "press" -> setDarkTheme(!st.darkTheme)
+                "hold" -> toggleLauncher()
+            }
+        }
+    }
+
+    fun adjustVolume(deltaPct: Int) {
+        val next = (_state.value.volumeLevel + deltaPct).coerceIn(0, 100)
+        audioEngine.setSystemVolumePercent(next)
+        if (_state.value.muted && next > 0) audioEngine.setMuted(false)
+        _state.update { it.copy(volumeLevel = next, muted = false, volumeHudVisible = true) }
+        volumeHudJob?.cancel()
+        volumeHudJob = scope.launch {
+            delay(1800)
+            _state.update { it.copy(volumeHudVisible = false) }
+        }
+    }
+
+    fun toggleMute() {
+        val nextMuted = !_state.value.muted
+        audioEngine.setMuted(nextMuted)
+        _state.update { it.copy(muted = nextMuted, volumeHudVisible = true) }
+        volumeHudJob?.cancel()
+        volumeHudJob = scope.launch {
+            delay(1800)
+            _state.update { it.copy(volumeHudVisible = false) }
+        }
+    }
+
+    // --- Media & Radio ---
+
+    fun playTrack(index: Int) = audioEngine.playTrack(index)
+    fun togglePlayPause() = audioEngine.togglePlayPause()
+    fun nextTrack() = audioEngine.nextTrack(_state.value.shuffleEnabled)
+    fun prevTrack() = audioEngine.prevTrack()
+    fun toggleShuffle() {
+        val next = !_state.value.shuffleEnabled
+        _state.update { it.copy(shuffleEnabled = next) }
+        showToast(if (next) "Shuffle ON" else "Shuffle OFF")
+    }
+
+    fun openVideo(uri: String) {
+        _state.update { it.copy(activeVideoUri = uri, videoFullscreen = false) }
+    }
+
+    fun toggleVideoFullscreen() {
+        _state.update { it.copy(videoFullscreen = !it.videoFullscreen) }
+    }
+
+    fun tuneRadio(freqMhz: Float) {
+        val clamped = ((freqMhz * 10f).roundToInt() / 10f).coerceIn(87.5f, 108.0f)
+        _state.update { it.copy(radioFreqMhz = clamped, radioPlaying = true, activeAudioSource = "Radio") }
+        refreshKnobs(pushToDials = true)
+    }
+
+    fun tuneRadioBy(deltaMhz: Float) = tuneRadio(_state.value.radioFreqMhz + deltaMhz)
+
+    fun nextRadioPreset() {
+        val list = _state.value.radioStations
+        if (list.isEmpty()) return
+        val cur = _state.value.radioFreqMhz
+        val next = list.firstOrNull { it.freqMhz > cur + 0.05f } ?: list.first()
+        tuneRadio(next.freqMhz)
+    }
+
+    fun launchNativeRadio() {
+        if (!mcuBridge.launchNativeRadio()) {
+            showToast("No native MCU Radio app found — using built-in tuner UI")
+        }
+    }
+
+    fun launchNativePhone() {
+        if (!mcuBridge.launchNativeBluetoothPhone()) {
+            showToast("No native MCU Bluetooth Phone app found")
+        }
+    }
+
+    fun launchNativeDsp() {
+        if (!mcuBridge.launchNativeDspEqualizer()) {
+            showToast("No native DSP/Equalizer app found")
+        }
+    }
+
+    fun launchNativeCamera() {
+        if (!mcuBridge.launchNativeCameraOr360()) {
+            showToast("No native MCU 360/Camera app found — using CameraX")
+        }
+    }
+
+    fun launchAndroidApp(pkg: String) {
+        if (!mcuBridge.launchApp(pkg)) showToast("Unable to launch $pkg")
+    }
+
+    // --- Navigation, Search, Routing & GPX Trails ---
+
+    fun setMapZoom(z: Double) {
+        _state.update { it.copy(mapZoom = z.coerceIn(2.0, 19.5)) }
+    }
+
+    fun toggleMapHeadingUp() {
+        _state.update { it.copy(mapHeadingUp = !it.mapHeadingUp) }
+    }
+
+    fun toggleMap3d() {
+        _state.update { it.copy(map3dTilt = !it.map3dTilt) }
+    }
+
+    fun setOfflineTilesPath(path: String) {
+        prefs.offlineTilesPath = path.trim()
+        _state.update { it.copy(offlineTilesPath = path.trim()) }
+        showToast("Offline map path saved")
+    }
+
+    fun searchPlaces(query: String) {
+        val q = query.trim()
+        if (q.length < 2) {
+            _state.update { it.copy(searchResults = emptyList()) }
+            return
+        }
+        val curLat = _state.value.gps.lat
+        val curLon = _state.value.gps.lon
+        scope.launch(Dispatchers.IO) {
+            val results = fetchPlacesOnlineOrPhoton(q, curLat, curLon)
+            _state.update { it.copy(searchResults = results) }
+        }
+    }
+
+    private fun fetchPlacesOnlineOrPhoton(q: String, lat: Double, lon: Double): List<NavPlaceResult> {
+        val enc = URLEncoder.encode(q, "UTF-8")
+        // 1. Try local Photon (same 127.0.0.1:2322 as TrailCurrent Godwit!)
+        val photonRes = runCatching {
+            val conn = (URL("http://127.0.0.1:2322/api?q=$enc&lat=$lat&lon=$lon&limit=6").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 600
+                readTimeout = 1000
+            }
+            val json = JSONObject(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
+            val feats = json.getJSONArray("features")
+            (0 until feats.length()).map { i ->
+                val f = feats.getJSONObject(i)
+                val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
+                val props = f.getJSONObject("properties")
+                val pLon = coords.getDouble(0)
+                val pLat = coords.getDouble(1)
+                NavPlaceResult(
+                    name = props.optString("name", q),
+                    subtitle = listOf(props.optString("city"), props.optString("country")).filter { it.isNotBlank() }.joinToString(", "),
+                    lat = pLat,
+                    lon = pLon,
+                    distanceKm = haversineKm(lat, lon, pLat, pLon)
+                )
+            }
+        }.getOrNull()
+        if (!photonRes.isNullOrEmpty()) return photonRes
+
+        // 2. Try OpenStreetMap Nominatim when online
+        val nomRes = runCatching {
+            val conn = (URL("https://nominatim.openstreetmap.org/search?format=json&limit=6&q=$enc").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 5000
+                setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.0")
+            }
+            val arr = JSONArray(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val pLat = o.getDouble("lat")
+                val pLon = o.getDouble("lon")
+                val full = o.optString("display_name", q)
+                val parts = full.split(",").map { it.trim() }
+                NavPlaceResult(
+                    name = parts.firstOrNull() ?: q,
+                    subtitle = parts.drop(1).take(2).joinToString(", "),
+                    lat = pLat,
+                    lon = pLon,
+                    distanceKm = haversineKm(lat, lon, pLat, pLon)
+                )
+            }
+        }.getOrNull()
+        if (!nomRes.isNullOrEmpty()) return nomRes
+
+        // 3. Offline fallback landmark
+        return listOf(
+            NavPlaceResult("$q (Offline Waypoint)", "Estimated bearing", lat + 0.035, lon + 0.042, 5.4f)
+        )
+    }
+
+    fun startRouteTo(place: NavPlaceResult) {
+        val g = _state.value.gps
+        val fallbackDist = haversineKm(g.lat, g.lon, place.lat, place.lon).coerceAtLeast(0.5f)
+        _state.update {
+            it.copy(
+                activeRoute = RouteSummary(
+                    destinationName = place.name,
+                    distanceKm = fallbackDist,
+                    etaMinutes = (fallbackDist * 1.15f).roundToInt().coerceAtLeast(2),
+                    nextManeuver = "Head towards destination",
+                    nextStreet = place.name,
+                    nextDistMeters = (fallbackDist * 250).roundToInt().coerceIn(150, 1800),
+                    coordinates = listOf(g.lat to g.lon, place.lat to place.lon)
+                ),
+                searchResults = emptyList()
+            )
+        }
+        // Enhance route with OSRM turn-by-turn geometry if online
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val url = "https://router.project-osrm.org/route/v1/driving/${g.lon},${g.lat};${place.lon},${place.lat}?overview=simplified&geometries=geojson&steps=true"
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                    setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.0")
+                }
+                val json = JSONObject(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
+                val route = json.getJSONArray("routes").getJSONObject(0)
+                val distKm = (route.getDouble("distance") / 1000.0).toFloat()
+                val durMin = (route.getDouble("duration") / 60.0).roundToInt().coerceAtLeast(1)
+                val coordsJson = route.getJSONObject("geometry").getJSONArray("coordinates")
+                val coords = (0 until coordsJson.length()).map { i ->
+                    val pair = coordsJson.getJSONArray(i)
+                    pair.getDouble(1) to pair.getDouble(0)
+                }
+                val leg = route.getJSONArray("legs").getJSONObject(0)
+                val steps = leg.getJSONArray("steps")
+                val firstStep = if (steps.length() > 1) steps.getJSONObject(1) else steps.getJSONObject(0)
+                val man = firstStep.getJSONObject("maneuver")
+                val nextStreet = firstStep.optString("name", place.name).ifBlank { place.name }
+                val nextDist = firstStep.optDouble("distance", 350.0).roundToInt()
+                val type = man.optString("type", "turn")
+                val mod = man.optString("modifier", "straight")
+                _state.update {
+                    it.copy(
+                        activeRoute = RouteSummary(
+                            destinationName = place.name,
+                            distanceKm = distKm,
+                            etaMinutes = durMin,
+                            nextManeuver = "$type $mod".trim().replaceFirstChar { ch -> ch.uppercase() },
+                            nextStreet = nextStreet,
+                            nextDistMeters = nextDist,
+                            coordinates = coords
+                        )
+                    )
+                }
+                voiceEngine.speak("Starting route to ${place.name}. ${"%.1f".format(distKm)} kilometers.", _state.value.persian)
+            }
+        }
+    }
+
+    fun cancelRoute() {
+        _state.update { it.copy(activeRoute = null) }
+        showToast("Navigation ended")
+    }
+
+    fun toggleTrailRecording() {
+        if (_state.value.recordingTrail) {
+            val saved = locationEngine.stopTrailRecording()
+            _state.update { st ->
+                st.copy(
+                    recordingTrail = false,
+                    recordedTrailKm = 0f,
+                    gpxTrails = if (saved != null) listOf(saved) + st.gpxTrails else st.gpxTrails
+                )
+            }
+            showToast("GPX Trail saved")
+        } else {
+            locationEngine.startTrailRecording()
+            _state.update { it.copy(recordingTrail = true, recordedTrailKm = 0f) }
+            showToast("Recording GPX Trail...")
+        }
+    }
+
+    fun toggleTrailVisible(id: String) {
+        _state.update { st ->
+            st.copy(gpxTrails = st.gpxTrails.map { if (it.id == id) it.copy(visible = !it.visible) else it })
+        }
+    }
+
+    // --- Climate, Lights, Ambient, Level, Track, Phone, Cams ---
+
+    fun adjustClimateLeft(delta: Int) {
+        _state.update { st ->
+            val next = (st.climate.leftTempC + delta).coerceIn(16, 30)
+            st.copy(
+                climate = st.climate.copy(
+                    leftTempC = next,
+                    rightTempC = if (st.climate.syncZones) next else st.climate.rightTempC
+                )
+            )
+        }
+    }
+
+    fun adjustClimateRight(delta: Int) {
+        _state.update { st ->
+            val next = (st.climate.rightTempC + delta).coerceIn(16, 30)
+            st.copy(climate = st.climate.copy(rightTempC = next, syncZones = false))
+        }
+    }
+
+    fun cycleFanSpeed() {
+        _state.update { st ->
+            st.copy(climate = st.climate.copy(fanLevel = (st.climate.fanLevel + 1) % 8))
+        }
+    }
+
+    fun setFanSpeed(level: Int) {
+        _state.update { st -> st.copy(climate = st.climate.copy(fanLevel = level.coerceIn(0, 7))) }
+    }
+
+    fun setAirMode(idx: Int) {
+        _state.update { st -> st.copy(climate = st.climate.copy(airModeIndex = idx.coerceIn(0, 3))) }
+    }
+
+    fun toggleAc() = _state.update { it.copy(climate = it.climate.copy(acOn = !it.climate.acOn)) }
+    fun toggleRecirc() = _state.update { it.copy(climate = it.climate.copy(recircOn = !it.climate.recircOn)) }
+    fun toggleFrontDefrost() = _state.update { it.copy(climate = it.climate.copy(frontDefrost = !it.climate.frontDefrost)) }
+    fun toggleRearDefrost() = _state.update { it.copy(climate = it.climate.copy(rearDefrost = !it.climate.rearDefrost)) }
+    fun toggleClimateSync() = _state.update {
+        val sync = !it.climate.syncZones
+        it.copy(climate = it.climate.copy(syncZones = sync, rightTempC = if (sync) it.climate.leftTempC else it.climate.rightTempC))
+    }
+    fun cycleLeftSeatHeat() = _state.update { it.copy(climate = it.climate.copy(leftSeatHeat = (it.climate.leftSeatHeat + 1) % 4)) }
+    fun cycleRightSeatHeat() = _state.update { it.copy(climate = it.climate.copy(rightSeatHeat = (it.climate.rightSeatHeat + 1) % 4)) }
+
+    fun toggleLightChannel(id: Int) {
+        _state.update { st ->
+            st.copy(
+                auxLights = st.auxLights.map { ch ->
+                    if (ch.id == id) {
+                        val on = !ch.on
+                        ch.copy(on = on, amps = if (on) (1.2f + ch.brightness * 0.03f) else 0f)
+                    } else ch
+                }
+            )
+        }
+    }
+
+    fun setLightBrightness(id: Int, pct: Int) {
+        val p = pct.coerceIn(5, 100)
+        _state.update { st ->
+            st.copy(
+                auxLights = st.auxLights.map { ch ->
+                    if (ch.id == id) ch.copy(brightness = p, on = true, amps = 1.2f + p * 0.03f) else ch
+                }
+            )
+        }
+    }
+
+    fun setAllLights(on: Boolean) {
+        _state.update { st ->
+            st.copy(auxLights = st.auxLights.map { ch -> ch.copy(on = on, amps = if (on) 2.5f else 0f) })
+        }
+    }
+
+    fun setAmbientHue(h: Float) {
+        _state.update { it.copy(ambientHue = ((h % 360f) + 360f) % 360f, ambientOn = true) }
+    }
+
+    fun setAmbientSaturation(s: Float) {
+        _state.update { it.copy(ambientSat = s.coerceIn(0f, 1f), ambientOn = true) }
+    }
+
+    fun setAmbientBrightness(b: Int) {
+        _state.update { it.copy(ambientBrightness = b.coerceIn(5, 100), ambientOn = true) }
+    }
+
+    fun toggleAmbient() {
+        _state.update { it.copy(ambientOn = !it.ambientOn) }
+    }
+
+    fun toggleWaterPump() {
+        _state.update { it.copy(obd = it.obd.copy(waterPumpOn = !it.obd.waterPumpOn)) }
+    }
+
+    fun calibrateLevelZero() {
+        val (pOff, rOff) = levelEngine.calibrateZero()
+        prefs.pitchZeroOffset = pOff
+        prefs.rollZeroOffset = rOff
+        showToast("Pitch & Roll zeroed to current surface")
+    }
+
+    fun armDragTimer() {
+        locationEngine.armDragTimer(_state.value.track.bestZeroToHundredSec)
+        showToast("Drag timer ARMED — accelerate from stop!")
+    }
+
+    fun resetDragTimer() {
+        locationEngine.resetDragTimer(_state.value.track.bestZeroToHundredSec)
+    }
+
+    fun selectCameraSlot(slot: Int) {
+        _state.update { it.copy(activeCameraSlot = slot.coerceIn(0, 3)) }
+    }
+
+    fun toggleParkingLines() {
+        _state.update { it.copy(showParkingLines = !it.showParkingLines) }
+    }
+
+    fun startPhoneCall(name: String, number: String) {
+        // Attempt native dialer if available, plus show in-dash Call HUD
+        runCatching {
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+        }
+        _state.update { it.copy(inCallName = name, inCallSeconds = 0) }
+        callTimerJob?.cancel()
+        callTimerJob = scope.launch {
+            while (isActive && _state.value.inCallName != null) {
+                delay(1000)
+                _state.update { it.copy(inCallSeconds = it.inCallSeconds + 1) }
+            }
+        }
+    }
+
+    fun endPhoneCall() {
+        callTimerJob?.cancel()
+        _state.update { it.copy(inCallName = null, inCallSeconds = 0) }
+    }
+
+    // --- Voice Assistant ---
+
+    fun startVoiceAssistant() {
+        _state.update { it.copy(assistantTranscript = "", assistantReply = "") }
+        voiceEngine.startListening(_state.value.persian)
+    }
+
+    fun dismissAssistant() {
+        voiceEngine.stopListening()
+        _state.update { it.copy(assistantListening = false, assistantTranscript = "", assistantReply = "") }
+    }
+
+    fun setLlmEndpoint(url: String) {
+        prefs.llmEndpointUrl = url.trim()
+        _state.update { it.copy(llmEndpointUrl = url.trim()) }
+    }
+
+    fun submitVoiceText(text: String) = handleVoiceTranscript(text)
+
+    private fun handleVoiceTranscript(transcript: String) {
+        _state.update { it.copy(assistantTranscript = transcript, assistantListening = false) }
+        val intent = IntentsEngine.parse(transcript)
+        if (intent != null) {
+            val reply = executeVoiceIntent(intent)
+            _state.update { it.copy(assistantReply = reply) }
+            voiceEngine.speak(reply, _state.value.persian)
+            scope.launch {
+                delay(4500)
+                _state.update { it.copy(assistantTranscript = "", assistantReply = "") }
+            }
+        } else {
+            voiceEngine.queryOptionalLlm(_state.value.llmEndpointUrl, transcript) { answer ->
+                scope.launch {
+                    _state.update { it.copy(assistantReply = answer) }
+                    voiceEngine.speak(answer, _state.value.persian)
+                }
+            }
+        }
+    }
+
+    private fun executeVoiceIntent(intent: VoiceIntent): String = when (intent) {
+        is VoiceIntent.Directions -> {
+            openApp(DashAppId.NAV)
+            searchPlaces(intent.place)
+            "Searching route to ${intent.place}"
+        }
+        VoiceIntent.EndRoute -> {
+            cancelRoute()
+            "Route cancelled"
+        }
+        is VoiceIntent.Call -> {
+            val match = _state.value.contacts.firstOrNull { it.name.contains(intent.contact, true) }
+            startPhoneCall(match?.name ?: intent.contact, match?.number ?: intent.contact)
+            "Calling ${match?.name ?: intent.contact}"
+        }
+        is VoiceIntent.Music -> {
+            openApp(DashAppId.MEDIA)
+            if (intent.shuffle) _state.update { it.copy(shuffleEnabled = true) }
+            val idx = if (intent.query.isNotBlank()) {
+                _state.value.tracks.indexOfFirst {
+                    it.title.contains(intent.query, true) || it.artist.contains(intent.query, true)
+                }.takeIf { it >= 0 } ?: 0
+            } else _state.value.currentTrackIndex
+            playTrack(idx)
+            "Playing music"
+        }
+        is VoiceIntent.Radio -> {
+            openApp(DashAppId.RADIO)
+            when {
+                intent.freqMhz != null -> tuneRadio(intent.freqMhz)
+                intent.preset != null -> _state.value.radioStations.getOrNull(intent.preset - 1)?.let { tuneRadio(it.freqMhz) }
+            }
+            "Tuning radio to ${"%.1f".format(_state.value.radioFreqMhz)} FM"
+        }
+        VoiceIntent.Mute -> {
+            if (!_state.value.muted) toggleMute()
+            "Audio muted"
+        }
+        VoiceIntent.Unmute -> {
+            if (_state.value.muted) toggleMute()
+            "Audio restored"
+        }
+        is VoiceIntent.SetDarkTheme -> {
+            setDarkTheme(intent.dark)
+            if (intent.dark) "Night theme active" else "Day theme active"
+        }
+        is VoiceIntent.OpenApp -> {
+            DashAppId.entries.firstOrNull { it.id == intent.appId }?.let { openApp(it) }
+            "Opening ${intent.appId}"
+        }
+        is VoiceIntent.SetClimateTemp -> {
+            _state.update { it.copy(climate = it.climate.copy(leftTempC = intent.tempC, rightTempC = intent.tempC)) }
+            "Cabin temperature set to ${intent.tempC} degrees"
+        }
+        is VoiceIntent.ToggleAllLights -> {
+            setAllLights(intent.on)
+            if (intent.on) "Auxiliary lights on" else "Auxiliary lights off"
+        }
+    }
+
+    // --- Kiosk Lock & Safe Debloat Optimizer ---
+
+    fun toggleKioskLock(activity: Activity) {
+        val enable = !_state.value.kiosk.kioskLockActive
+        val msg = kioskManager.applyKioskLock(activity, enable)
+        _state.update { it.copy(kiosk = kioskManager.inspectState(msg)) }
+        showToast(msg)
+    }
+
+    fun setAutoStartOnBoot(enabled: Boolean) {
+        prefs.autoStartOnBoot = enabled
+        _state.update { it.copy(kiosk = kioskManager.inspectState()) }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        prefs.keepScreenOn = enabled
+        _state.update { it.copy(kiosk = kioskManager.inspectState()) }
+    }
+
+    fun setImmersiveFullscreen(enabled: Boolean) {
+        prefs.immersiveFullscreen = enabled
+        _state.update { it.copy(kiosk = kioskManager.inspectState()) }
+    }
+
+    fun trimRamNow() {
+        val msg = kioskManager.trimBackgroundRam()
+        _state.update { it.copy(kiosk = kioskManager.inspectState(msg)) }
+        showToast(msg)
+    }
+
+    fun toggleDebloatPackage(pkg: String, currentlyDisabled: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            val (_, msg) = kioskManager.setPackageSuspended(pkg, disable = !currentlyDisabled)
+            val refreshed = kioskManager.inspectState(msg)
+            _state.update { it.copy(kiosk = refreshed) }
+            scope.launch(Dispatchers.Main) { showToast(msg) }
+        }
+    }
+
+    fun runFullDedicatedOptimize(disable: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            val msg = kioskManager.applyFullDedicatedOptimization(disable)
+            val refreshed = kioskManager.inspectState(msg)
+            _state.update { it.copy(kiosk = refreshed) }
+            scope.launch(Dispatchers.Main) { showToast(msg) }
+        }
+    }
+
+    // --- Live Dual Knob Display & 5-LED Ring Engine ---
+
+    private fun refreshKnobs(pushToDials: Boolean = false) {
+        val st = _state.value
+        val left = buildLeftKnob(st)
+        val right = buildRightKnob(st)
+        _state.update { it.copy(leftKnob = left, rightKnob = right) }
+        if (pushToDials && (st.leftDialConnected || st.rightDialConnected)) {
+            val bl = (st.screenDimPercent * 255 / 100).coerceIn(30, 255)
+            dialUsbManager.sendFace(0, left, st.darkTheme, bl)
+            dialUsbManager.sendFace(1, right, st.darkTheme, bl)
+        }
+    }
+
+    private fun buildLeftKnob(st: DashUiState): KnobState {
+        if (!st.launcherOpen && st.activeApp == DashAppId.CLIMATE) {
+            val t = st.climate.leftTempC
+            val norm = (t - 16f) / 14f
+            val col = RingEngine.gradTemp(norm)
+            return KnobState(
+                side = 0, name = "Driver Temp", label = "DRIVER", value = "$t", unit = "°",
+                sub = if (st.climate.acOn) "A/C On" else "Vent",
+                hint = "Press · Mode / Hold · A/C",
+                colorName = if (t >= 24) "heat" else if (t <= 19) "cool" else "tx",
+                indicatorHex = col,
+                scale = KnobScale.SPLIT, scaleSteps = 14, scalePos = t - 16,
+                leds = RingEngine.frame(RingEngine.fill5(norm, col), RingEngine.RingFx(), 0f)
+            )
+        }
+        if (!st.launcherOpen && st.activeApp == DashAppId.AMBIENT) {
+            val col = RingEngine.hsv(st.ambientHue, st.ambientSat)
+            return KnobState(
+                side = 0, name = "Cabin Hue", label = "COLOUR",
+                value = RingEngine.colourName(st.ambientHue, st.ambientSat),
+                sub = if (st.ambientOn) "${st.ambientHue.roundToInt()}°" else "Off",
+                hint = "Press · Toggle / Hold · White",
+                indicatorHex = col,
+                leds = RingEngine.frame(RingEngine.allC(col, if (st.ambientOn) 0.9f else 0.1f), RingEngine.RingFx(), 0f)
+            )
+        }
+        val volCol = if (st.muted) RingEngine.RED else RingEngine.GREEN
+        return KnobState(
+            side = 0,
+            name = if (st.muted) "Muted" else "Volume",
+            label = st.activeAudioSource.uppercase(),
+            value = if (st.muted) "MUTE" else "${st.volumeLevel}",
+            unit = if (st.muted) "" else "%",
+            sub = st.activeAudioSource,
+            hint = "Press · Mute / Hold · Voice",
+            colorName = if (st.muted) "heat" else "acc",
+            indicatorHex = volCol,
+            scale = KnobScale.RAMP, scaleSteps = 25, scalePos = st.volumeLevel / 4,
+            leds = RingEngine.frame(RingEngine.fill5(if (st.muted) 0f else st.volumeLevel / 100f, volCol), RingEngine.RingFx(), 0f)
+        )
+    }
+
+    private fun buildRightKnob(st: DashUiState): KnobState {
+        if (st.launcherOpen) {
+            val apps = DashAppId.entries
+            val sel = apps[st.launcherSelectedIndex.coerceIn(0, apps.lastIndex)]
+            return KnobState(
+                side = 1, name = sel.labelEn, label = "APPS",
+                value = sel.labelEn, sub = "${st.launcherSelectedIndex + 1}/${apps.size}",
+                hint = "Press · Open / Hold · Close",
+                colorName = "acc", indicatorHex = RingEngine.GREEN,
+                leds = RingEngine.frame(RingEngine.mark5(st.launcherSelectedIndex / (apps.size - 1f), RingEngine.GREEN), RingEngine.RingFx(), 0f)
+            )
+        }
+        return when (st.activeApp) {
+            DashAppId.NAV -> KnobState(
+                side = 1, name = "Map Zoom", label = "ZOOM",
+                value = "%.1f".format(st.mapZoom),
+                sub = if (st.mapHeadingUp) "Heading Up" else "North Up",
+                hint = "Press · Compass / Hold · 3D",
+                colorName = "cool", indicatorHex = RingEngine.CYAN,
+                scale = KnobScale.DOTS, scaleSteps = 10, scalePos = ((st.mapZoom - 4) / 1.5).roundToInt().coerceIn(0, 9),
+                leds = RingEngine.frame(RingEngine.fill5(((st.mapZoom - 3.0) / 16.0).toFloat(), RingEngine.CYAN), RingEngine.RingFx(), 0f)
+            )
+            DashAppId.MEDIA -> KnobState(
+                side = 1, name = "Track", label = "MEDIA",
+                value = if (st.isMusicPlaying) "PLAY" else "PAUSE",
+                sub = st.tracks.getOrNull(st.currentTrackIndex)?.title?.take(14) ?: "--",
+                hint = "Press · Play/Pause / Hold · Shuffle",
+                colorName = "acc", indicatorHex = RingEngine.GREEN,
+                leds = RingEngine.frame(RingEngine.allC(RingEngine.GREEN, if (st.isMusicPlaying) 0.7f else 0.15f), RingEngine.RingFx(), 0f)
+            )
+            DashAppId.RADIO -> KnobState(
+                side = 1, name = "FM Tune", label = "FM",
+                value = "%.1f".format(st.radioFreqMhz), unit = "MHz",
+                sub = st.radioStations.minByOrNull { abs(it.freqMhz - st.radioFreqMhz) }?.callSign ?: "Manual",
+                hint = "Press · Preset / Hold · MCU Radio",
+                colorName = "warn", indicatorHex = RingEngine.AMBER,
+                leds = RingEngine.frame(RingEngine.mark5((st.radioFreqMhz - 87.5f) / 20.5f, RingEngine.AMBER), RingEngine.RingFx(), 0f)
+            )
+            DashAppId.CLIMATE -> KnobState(
+                side = 1, name = "Pass Temp", label = "PASS",
+                value = "${st.climate.rightTempC}", unit = "°",
+                sub = "Fan ${listOf("Off", "Auto", "1", "2", "3", "4", "5", "Max")[st.climate.fanLevel]}",
+                hint = "Press · Fan / Hold · Sync",
+                colorName = if (st.climate.rightTempC >= 24) "heat" else "cool",
+                indicatorHex = RingEngine.gradTemp((st.climate.rightTempC - 16f) / 14f),
+                leds = RingEngine.frame(RingEngine.fill5((st.climate.rightTempC - 16f) / 14f, RingEngine.gradTemp((st.climate.rightTempC - 16f) / 14f)), RingEngine.RingFx(), 0f)
+            )
+            DashAppId.AMBIENT -> KnobState(
+                side = 1, name = "Brightness", label = "LEVEL",
+                value = "${st.ambientBrightness}", unit = "%",
+                sub = if (st.ambientOn) "Ambient On" else "Off",
+                hint = "Press · Toggle / Hold · Reset",
+                indicatorHex = RingEngine.hsv(st.ambientHue, st.ambientSat),
+                leds = RingEngine.frame(RingEngine.fill5(st.ambientBrightness / 100f, RingEngine.hsv(st.ambientHue, st.ambientSat)), RingEngine.RingFx(), 0f)
+            )
+            DashAppId.LIGHTS -> {
+                val ch = st.auxLights.getOrNull(selectedLightChannel) ?: st.auxLights.first()
+                KnobState(
+                    side = 1, name = ch.nameEn, label = "LIGHTS",
+                    value = if (ch.on) "ON" else "OFF", sub = "${ch.brightness}%",
+                    hint = "Press · Toggle / Hold · All Off",
+                    colorName = if (ch.on) "warn" else "tx",
+                    indicatorHex = if (ch.on) RingEngine.AMBER else RingEngine.NEU,
+                    leds = RingEngine.frame(RingEngine.allC(RingEngine.AMBER, if (ch.on) 0.9f else 0.1f), RingEngine.RingFx(), 0f)
+                )
+            }
+            DashAppId.LEVEL -> KnobState(
+                side = 1, name = "Zero Level", label = "LEVEL",
+                value = "${"%.1f".format(st.level.pitchDeg)}°",
+                sub = "Roll ${"%.1f".format(st.level.rollDeg)}°",
+                hint = "Press · Calibrate Zero",
+                colorName = "acc", indicatorHex = RingEngine.GREEN
+            )
+            DashAppId.TRACK -> KnobState(
+                side = 1, name = "Drag Timer", label = "TRACK",
+                value = if (st.track.running) "%.1f".format(st.track.elapsedSec) else if (st.track.armed) "ARMED" else "READY",
+                unit = if (st.track.running) "s" else "",
+                sub = "0-100 km/h",
+                hint = "Press · Arm / Hold · Reset",
+                colorName = if (st.track.armed || st.track.running) "heat" else "acc",
+                indicatorHex = if (st.track.armed) RingEngine.AMBER else RingEngine.RED
+            )
+            DashAppId.CAMS -> KnobState(
+                side = 1, name = "Camera", label = "CAM",
+                value = listOf("REAR", "FRONT", "LEFT", "RIGHT")[st.activeCameraSlot],
+                sub = if (st.showParkingLines) "Guides On" else "Guides Off",
+                hint = "Press · Guides / Hold · MCU 360",
+                colorName = "cool", indicatorHex = RingEngine.CYAN
+            )
+            else -> KnobState(
+                side = 1, name = "Display", label = "SCREEN",
+                value = "${st.screenDimPercent}", unit = "%",
+                sub = if (st.darkTheme) "Night OLED" else "Day Light",
+                hint = "Press · Theme / Hold · Apps",
+                colorName = "acc", indicatorHex = RingEngine.GREEN
+            )
+        }
+    }
+
+    private fun startRingLoop() {
+        ringLoopJob?.cancel()
+        ringLoopJob = scope.launch(Dispatchers.Default) {
+            while (isActive) {
+                val st = _state.value
+                if (st.leftDialConnected || st.rightDialConnected) {
+                    dialUsbManager.sendRing(0, st.leftKnob.leds)
+                    dialUsbManager.sendRing(1, st.rightKnob.leds)
+                    delay(50) // 20 Hz smooth ring sync when physical dials are plugged in
+                } else {
+                    delay(1000) // Zero CPU overhead when no USB dials are attached
+                }
+            }
+        }
+    }
+
+    private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+        return (2 * r * atan2(sqrt(a), sqrt(1 - a))).toFloat()
+    }
+}
