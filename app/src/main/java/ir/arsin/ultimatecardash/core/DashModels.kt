@@ -3,22 +3,25 @@ package ir.arsin.ultimatecardash.core
 import androidx.compose.runtime.Immutable
 
 enum class DashAppId(val id: String, val labelEn: String, val labelFa: String, val inDock: Boolean = false) {
+    HOME("home", "Cockpit", "داشبورد اصلی", inDock = true),
     NAV("nav", "Navigation", "مسیریابی", inDock = true),
-    TRAILS("trails", "Trails", "مسیرهای GPX"),
     MEDIA("media", "Media", "موزیک", inDock = true),
-    RADIO("radio", "Radio", "رادیو", inDock = true),
+    RADIO("radio", "Radio", "رادیو"),
+    CLIMATE("climate", "Climate", "تهویه", inDock = true),
+    PHONE("phone", "Phone", "تلفن", inDock = true),
+    TPMS("tpms", "TPMS & Health", "لاستیک و سلامت"),
+    TRIP("trip", "Trip & Fuel", "سفر و سوخت"),
+    ENERGY("energy", "Energy & OBD", "انرژی و دیاگ"),
+    TRACK("track", "Track 0-100", "تست شتاب"),
+    LEVEL("level", "Leveling", "شیب‌سنج"),
+    TRAILS("trails", "GPX Trails", "مسیرهای GPX"),
+    LIGHTS("lights", "Lighting", "چراغ‌ها"),
+    AMBIENT("ambient", "Ambient RGB", "نور کابین"),
+    CAMS("cams", "Cameras", "دوربین و دش‌کم"),
+    WATER("water", "Water Tanks", "مخازن آب"),
     AIRCRAFT("aircraft", "Aircraft", "رادار پرواز"),
     SHIPS("ships", "Ships", "رادار دریایی"),
     WEATHER("weather", "Weather", "آب‌وهوا"),
-    CLIMATE("climate", "Climate", "تهویه", inDock = true),
-    PHONE("phone", "Phone", "تلفن", inDock = true),
-    ENERGY("energy", "Energy & OBD", "انرژی و دیاگ"),
-    WATER("water", "Water Tanks", "مخازن آب"),
-    LEVEL("level", "Leveling", "تراز شیب"),
-    TRACK("track", "Track", "تست شتاب"),
-    LIGHTS("lights", "Lighting", "چراغ‌ها"),
-    AMBIENT("ambient", "Ambient", "نور کابین"),
-    CAMS("cams", "Cameras", "دوربین‌ها"),
     PICTURES("pictures", "Pictures", "گالری عکس"),
     VIDEOS("videos", "Videos", "ویدیو"),
     ANDROID_APPS("apps", "Android Apps", "اپ‌های اندروید"),
@@ -26,6 +29,94 @@ enum class DashAppId(val id: String, val labelEn: String, val labelFa: String, v
 }
 
 enum class KnobScale { NONE, SPLIT, DOTS, SELECT, RAMP }
+
+/** Controls how the tactile glowing rotary dials appear on the touchscreen */
+enum class OnScreenKnobsMode(val id: String, val labelEn: String, val labelFa: String) {
+    PINNED_COCKPIT("cockpit", "On-Screen in Cockpit", "ثابت در داشبورد اصلی"),
+    ALWAYS_VISIBLE("always", "Floating Everywhere", "شناور در همه صفحات"),
+    POPUP_ONLY("popup", "Tap Bottom Bar Only", "فقط با لمس نوار پایین");
+
+    companion object {
+        fun fromId(id: String): OnScreenKnobsMode = entries.firstOrNull { it.id == id } ?: PINNED_COCKPIT
+    }
+}
+
+enum class SpeedometerStyle(val id: String, val labelEn: String, val labelFa: String) {
+    MODERN_ARC("arc", "Modern Halo Arc", "کمان نئون مدرن"),
+    DUAL_SPORT("sport", "Dual Sport Tach", "اسپرت دوگانه RPM"),
+    MINIMAL_DIGITAL("digital", "Minimal Digital", "دیجیتال مینیمال");
+
+    companion object {
+        fun fromId(id: String): SpeedometerStyle = entries.firstOrNull { it.id == id } ?: MODERN_ARC
+    }
+}
+
+/** Optional plug-in hardware modules (0% CPU/RAM when disabled!) */
+enum class AddonModuleId(
+    val id: String,
+    val titleEn: String,
+    val titleFa: String,
+    val hardwareEn: String,
+    val hardwareFa: String,
+    val defaultEnabled: Boolean
+) {
+    USB_ROTARY_DIALS(
+        "usb_dials",
+        "External USB Rotary Dials",
+        "ولوم چرخان فیزیکی USB",
+        "Waveshare Knob 1.8\" / Elecrow CrowPanel 1.28\" (Optional — On-Screen Haptic Knobs work standalone!)",
+        "پشتیبانی از Waveshare Knob 1.8 و CrowPanel 1.28 (اختیاری — ولوم لمسی روی صفحه همیشه کار می‌کند)",
+        false
+    ),
+    OBD_CAN_ADAPTER(
+        "obd_can",
+        "OBD-II Bluetooth / USB-CAN",
+        "دیاگ بلوتوث OBD-II / CAN",
+        "ELM327 Bluetooth SPP or CANable/ESP32 SLCAN (Optional — GPS speed & telemetry work standalone)",
+        "اتصال به ELM327 بلوتوث یا مبدل USB-CAN (اختیاری — سرعت و تله‌متری با GPS داخلی کار می‌کند)",
+        true
+    ),
+    BLE_TPMS(
+        "ble_tpms",
+        "TPMS Tire Pressure Sensors",
+        "سنسور فشار باد لاستیک (TPMS)",
+        "BLE 4-Wheel External/Internal TPMS Sensors (Optional — manual check & maintenance tracker included)",
+        "سنسورهای بلوتوثی باد و دمای ۴ چرخ با هشدار کم‌بادی و داغ شدن لاستیک",
+        true
+    ),
+    RTL_SDR_TUNER(
+        "rtl_sdr",
+        "RTL-SDR Radio / ADS-B / AIS",
+        "دانگل رادیویی RTL-SDR",
+        "Nooelec NESDR / RTL2832U USB Dongle (Optional — Native Head Unit MCU Radio works standalone)",
+        "دانگل USB برای رادیو FM استریو، رادار هواپیما ADS-B و کشتی AIS (اختیاری)",
+        false
+    ),
+    DASHCAM_LOOP(
+        "dashcam",
+        "Built-in Dashcam Loop Recorder",
+        "دش‌کم (ضبط حلقه‌ای دوربین)",
+        "Uses USB/Front camera via CameraX with emergency G-force clip lock (Optional)",
+        "ضبط حلقه‌ای با دوربین جلو/USB و قفل خودکار فایل هنگام ضربه شدید",
+        false
+    ),
+    CAN_AUX_AMBIENT(
+        "can_aux",
+        "External Aux Relays & RGB Bus",
+        "ماژول رله چراغ‌ها و نورپردازی CAN",
+        "TrailCurrent Torrent/Switchback/Tributary or ESP32 Relay Controller (Optional)",
+        "کنترل رله چراغ‌های آفرود و نوار RGB کابین (کد 0x6F0) از طریق ESP32/CAN",
+        false
+    ),
+    EXTERNAL_LLM(
+        "ext_llm",
+        "Local / LAN AI Voice LLM",
+        "مدل زبانی هوش مصنوعی محلی",
+        "Ollama / llama.cpp / OpenAI-compatible endpoint (Optional — offline voice commands work standalone)",
+        "اتصال اختیاری به سرور LLM محلی (دستیار صوتی آفلاین بدون آن هم کار می‌کند)",
+        false
+    )
+}
 
 @Immutable
 data class KnobState(
@@ -42,6 +133,81 @@ data class KnobState(
     val scaleSteps: Int = 0,
     val scalePos: Int = 0,
     val leds: List<RingEngine.Rgb> = List(5) { RingEngine.Rgb(0, 0, 0) }
+)
+
+@Immutable
+data class TireReading(
+    val position: String, // FL, FR, RL, RR
+    val labelEn: String,
+    val labelFa: String,
+    val psi: Float,
+    val tempC: Int,
+    val batteryPct: Int = 92,
+    val sensorBound: Boolean = false
+)
+
+@Immutable
+data class DtcFaultCode(
+    val code: String,
+    val description: String,
+    val severity: String // WARN | CRITICAL
+)
+
+@Immutable
+data class MaintenanceItem(
+    val id: String,
+    val titleEn: String,
+    val titleFa: String,
+    val intervalKm: Int,
+    val remainingKm: Int
+)
+
+@Immutable
+data class TpmsAndHealthState(
+    val tires: List<TireReading> = listOf(
+        TireReading("FL", "Front Left", "جلو چپ", 33.2f, 29, 95),
+        TireReading("FR", "Front Right", "جلو راست", 33.0f, 30, 91),
+        TireReading("RL", "Rear Left", "عقب چپ", 32.5f, 28, 88),
+        TireReading("RR", "Rear Right", "عقب راست", 32.8f, 28, 90)
+    ),
+    val useBarUnit: Boolean = false,
+    val lowPsiThreshold: Float = 28.0f,
+    val highTempThresholdC: Int = 65,
+    val bleScanning: Boolean = false,
+    val dtcCodes: List<DtcFaultCode> = emptyList(),
+    val maintenance: List<MaintenanceItem> = listOf(
+        MaintenanceItem("oil", "Engine Oil & Filter", "تعویض روغن و فیلتر", 8000, 3450),
+        MaintenanceItem("brakes", "Brake Pads Check", "بازدید لنت ترمز", 25000, 11200),
+        MaintenanceItem("air", "Air & Cabin Filter", "فیلتر هوا و کابین", 15000, 6800),
+        MaintenanceItem("tires", "Tire Rotation & Balance", "جابجایی و بالانس لاستیک", 12000, 4900)
+    )
+)
+
+@Immutable
+data class TripComputerState(
+    val tripAKm: Float = 142.6f,
+    val tripBKm: Float = 1284.0f,
+    val drivingMinutes: Int = 94,
+    val avgSpeedKmh: Float = 54.2f,
+    val maxSpeedKmh: Float = 112.0f,
+    val elevationGainM: Int = 485,
+    val avgFuelLPer100: Float = 7.8f,
+    val estRangeKm: Int = 460,
+    val speedSparkline: List<Float> = listOf(22f, 45f, 68f, 84f, 92f, 76f, 64f, 88f, 102f, 82f, 58f, 72f)
+)
+
+@Immutable
+data class SmartAutomationState(
+    val vehicleName: String = "Arsin GT",
+    val autoNightByClock: Boolean = true,
+    val nightStartHour: Int = 19,
+    val nightEndHour: Int = 6,
+    val speedSensitiveVolume: Boolean = true,
+    val speedLimitAlertKmh: Int = 120, // 0 = off
+    val lowVoltageGuardEnabled: Boolean = true,
+    val lowVoltageThreshold: Float = 11.8f,
+    val autoPlayMediaOnBoot: Boolean = false,
+    val hapticOnScreenKnobs: Boolean = true
 )
 
 @Immutable
@@ -146,7 +312,7 @@ data class ClimateState(
 @Immutable
 data class VehicleObdState(
     val connected: Boolean = false,
-    val transport: String = "Demo", // Demo | Bluetooth ELM327 | USB CAN/SLCAN
+    val transport: String = "Standby (GPS Active)",
     val rpm: Int = 820,
     val speedKmh: Int = 0,
     val coolantTempC: Int = 88,
@@ -192,7 +358,7 @@ data class TrackTelemetryState(
 @Immutable
 data class GpsState(
     val hasFix: Boolean = false,
-    val lat: Double = 35.6892, // Default Tehran (overridden immediately on GPS fix)
+    val lat: Double = 35.6892,
     val lon: Double = 51.3890,
     val speedKmh: Float = 0f,
     val bearingDeg: Float = 0f,
@@ -243,14 +409,18 @@ data class ContactEntry(
 @Immutable
 data class DashUiState(
     val darkTheme: Boolean = true,
+    val accentPreset: DashAccentPreset = DashAccentPreset.EMERALD,
     val persian: Boolean = false,
     val metricUnits: Boolean = true,
-    val activeApp: DashAppId = DashAppId.NAV,
+    val onScreenKnobsMode: OnScreenKnobsMode = OnScreenKnobsMode.PINNED_COCKPIT,
+    val speedometerStyle: SpeedometerStyle = SpeedometerStyle.MODERN_ARC,
+    val enabledAddons: Set<AddonModuleId> = AddonModuleId.entries.filter { it.defaultEnabled }.toSet(),
+    val activeApp: DashAppId = DashAppId.HOME,
     val launcherOpen: Boolean = false,
     val launcherSelectedIndex: Int = 0,
     val safetyNoticeVisible: Boolean = false,
     val knobPanelSide: Int = -1, // -1 closed, 0 left, 1 right
-    val screenDimPercent: Int = 100, // 20..100
+    val screenDimPercent: Int = 100, // 25..100
     val screenBlackout: Boolean = false,
     val volumeLevel: Int = 55, // 0..100
     val muted: Boolean = false,
@@ -258,17 +428,22 @@ data class DashUiState(
     val activeAudioSource: String = "Media",
     val toastMessage: String = "",
     val alertMessage: String = "",
+    val speedWarningActive: Boolean = false,
     val assistantListening: Boolean = false,
     val assistantTranscript: String = "",
     val assistantReply: String = "",
     val llmEndpointUrl: String = "",
     val parkSafetyLockEnabled: Boolean = false,
+    val dashcamRecording: Boolean = false,
     val leftDialConnected: Boolean = false,
     val rightDialConnected: Boolean = false,
     val leftKnob: KnobState = KnobState(0, "Volume", "VOLUME", "55", "%", "Media", "Press · Mute / Hold · Voice"),
-    val rightKnob: KnobState = KnobState(1, "Map Zoom", "ZOOM", "15", "", "North Up", "Press · Recenter / Hold · 3D"),
+    val rightKnob: KnobState = KnobState(1, "Cockpit", "GAUGE", "ARC", "", "Style", "Press · Gauge / Hold · Theme"),
     val gps: GpsState = GpsState(),
     val obd: VehicleObdState = VehicleObdState(),
+    val tpms: TpmsAndHealthState = TpmsAndHealthState(),
+    val trip: TripComputerState = TripComputerState(),
+    val smartRules: SmartAutomationState = SmartAutomationState(),
     val climate: ClimateState = ClimateState(),
     val level: LevelState = LevelState(),
     val track: TrackTelemetryState = TrackTelemetryState(),

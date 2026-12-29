@@ -26,7 +26,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Movie
@@ -136,6 +138,13 @@ fun CamerasApp(state: DashUiState, vm: DashViewModel) {
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DashPill(
+                            text = if (state.dashcamRecording) "REC Loop ●" else "Dashcam",
+                            backgroundColor = if (state.dashcamRecording) p.heat else Color.Black.copy(alpha = 0.65f),
+                            foregroundColor = if (state.dashcamRecording) p.onAlert else Color.White,
+                            icon = Icons.Rounded.FiberManualRecord,
+                            onClick = { vm.toggleDashcamRecording() }
+                        )
                         DashPill(
                             text = if (state.showParkingLines) "Guides ON" else "Guides OFF",
                             backgroundColor = Color.Black.copy(alpha = 0.65f),

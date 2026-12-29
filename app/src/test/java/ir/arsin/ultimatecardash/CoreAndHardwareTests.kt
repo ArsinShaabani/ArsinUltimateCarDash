@@ -1,9 +1,14 @@
 package ir.arsin.ultimatecardash
 
+import ir.arsin.ultimatecardash.core.AddonModuleId
+import ir.arsin.ultimatecardash.core.DashAccentPreset
+import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.IntentsEngine
 import ir.arsin.ultimatecardash.core.KnobScale
 import ir.arsin.ultimatecardash.core.KnobState
+import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.core.RingEngine
+import ir.arsin.ultimatecardash.core.SpeedometerStyle
 import ir.arsin.ultimatecardash.core.VoiceIntent
 import ir.arsin.ultimatecardash.hardware.CanObdCodec
 import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
@@ -96,5 +101,19 @@ class CoreAndHardwareTests {
         assertFalse(HeadUnitSafetyWhitelist.isProtected("com.google.android.youtube"))
         assertFalse(HeadUnitSafetyWhitelist.isProtected("com.android.printspooler"))
         assertFalse(HeadUnitSafetyWhitelist.isProtected("com.facebook.services"))
+    }
+
+    @Test
+    fun v11ModularAddonsAndCockpitPresetsAreConsistent() {
+        // External USB rotary dials (Waveshare 1.8" / CrowPanel) are optional and OFF by default
+        assertFalse(AddonModuleId.USB_ROTARY_DIALS.defaultEnabled)
+        assertFalse(AddonModuleId.RTL_SDR_TUNER.defaultEnabled)
+        // All 6 accent presets & 3 knob display modes & 3 gauge styles round-trip cleanly
+        assertEquals(6, DashAccentPreset.entries.size)
+        assertEquals(DashAccentPreset.CYAN, DashAccentPreset.fromId("cyan"))
+        assertEquals(OnScreenKnobsMode.ALWAYS_VISIBLE, OnScreenKnobsMode.fromId("always"))
+        assertEquals(SpeedometerStyle.DUAL_SPORT, SpeedometerStyle.fromId("sport"))
+        // 23 total automotive apps including Cockpit Home, TPMS & Health, and Trip Computer
+        assertEquals(23, DashAppId.entries.size)
     }
 }

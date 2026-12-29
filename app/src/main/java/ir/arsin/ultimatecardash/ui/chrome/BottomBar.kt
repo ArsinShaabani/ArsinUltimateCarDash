@@ -52,9 +52,9 @@ fun BottomBar(
 ) {
     val p = LocalDashPalette.current
     val dockApps = listOf(
+        DashAppId.HOME,
         DashAppId.NAV,
         DashAppId.MEDIA,
-        DashAppId.RADIO,
         DashAppId.CLIMATE,
         DashAppId.PHONE
     )

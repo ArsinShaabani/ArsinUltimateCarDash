@@ -2,6 +2,10 @@ package ir.arsin.ultimatecardash.system
 
 import android.content.Context
 import android.content.SharedPreferences
+import ir.arsin.ultimatecardash.core.AddonModuleId
+import ir.arsin.ultimatecardash.core.DashAccentPreset
+import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
+import ir.arsin.ultimatecardash.core.SpeedometerStyle
 
 class PrefsStore(context: Context) {
     private val prefs: SharedPreferences =
@@ -11,6 +15,18 @@ class PrefsStore(context: Context) {
         get() = prefs.getBoolean("dark_theme", true)
         set(value) = prefs.edit().putBoolean("dark_theme", value).apply()
 
+    var accentPreset: DashAccentPreset
+        get() = DashAccentPreset.fromId(prefs.getString("accent_preset", "emerald") ?: "emerald")
+        set(value) = prefs.edit().putString("accent_preset", value.id).apply()
+
+    var onScreenKnobsMode: OnScreenKnobsMode
+        get() = OnScreenKnobsMode.fromId(prefs.getString("onscreen_knobs", "cockpit") ?: "cockpit")
+        set(value) = prefs.edit().putString("onscreen_knobs", value.id).apply()
+
+    var speedometerStyle: SpeedometerStyle
+        get() = SpeedometerStyle.fromId(prefs.getString("speedo_style", "arc") ?: "arc")
+        set(value) = prefs.edit().putString("speedo_style", value.id).apply()
+
     var persian: Boolean
         get() = prefs.getBoolean("persian", false)
         set(value) = prefs.edit().putBoolean("persian", value).apply()
@@ -18,6 +34,59 @@ class PrefsStore(context: Context) {
     var metricUnits: Boolean
         get() = prefs.getBoolean("metric_units", true)
         set(value) = prefs.edit().putBoolean("metric_units", value).apply()
+
+    var vehicleName: String
+        get() = prefs.getString("vehicle_name", "Arsin GT") ?: "Arsin GT"
+        set(value) = prefs.edit().putString("vehicle_name", value).apply()
+
+    var autoNightByClock: Boolean
+        get() = prefs.getBoolean("auto_night_clock", true)
+        set(value) = prefs.edit().putBoolean("auto_night_clock", value).apply()
+
+    var speedSensitiveVolume: Boolean
+        get() = prefs.getBoolean("scv_enabled", true)
+        set(value) = prefs.edit().putBoolean("scv_enabled", value).apply()
+
+    var speedLimitAlertKmh: Int
+        get() = prefs.getInt("speed_limit_kmh", 120)
+        set(value) = prefs.edit().putInt("speed_limit_kmh", value).apply()
+
+    var lowVoltageGuard: Boolean
+        get() = prefs.getBoolean("low_volt_guard", true)
+        set(value) = prefs.edit().putBoolean("low_volt_guard", value).apply()
+
+    var autoPlayMediaOnBoot: Boolean
+        get() = prefs.getBoolean("auto_play_boot", false)
+        set(value) = prefs.edit().putBoolean("auto_play_boot", value).apply()
+
+    var hapticOnScreenKnobs: Boolean
+        get() = prefs.getBoolean("haptic_knobs", true)
+        set(value) = prefs.edit().putBoolean("haptic_knobs", value).apply()
+
+    var tripAKm: Float
+        get() = prefs.getFloat("trip_a_km", 142.6f)
+        set(value) = prefs.edit().putFloat("trip_a_km", value).apply()
+
+    var tripBKm: Float
+        get() = prefs.getFloat("trip_b_km", 1284.0f)
+        set(value) = prefs.edit().putFloat("trip_b_km", value).apply()
+
+    fun isAddonEnabled(addon: AddonModuleId): Boolean =
+        prefs.getBoolean("addon_${addon.id}", addon.defaultEnabled)
+
+    fun setAddonEnabled(addon: AddonModuleId, enabled: Boolean) {
+        prefs.edit().putBoolean("addon_${addon.id}", enabled).apply()
+    }
+
+    fun getEnabledAddons(): Set<AddonModuleId> =
+        AddonModuleId.entries.filter { isAddonEnabled(it) }.toSet()
+
+    fun getMaintenanceRemainingKm(id: String, defaultKm: Int): Int =
+        prefs.getInt("maint_$id", defaultKm)
+
+    fun setMaintenanceRemainingKm(id: String, km: Int) {
+        prefs.edit().putInt("maint_$id", km).apply()
+    }
 
     var kioskLockRequested: Boolean
         get() = prefs.getBoolean("kiosk_lock", false)

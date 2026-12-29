@@ -2,6 +2,7 @@ package ir.arsin.ultimatecardash.ui.apps
 
 import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +19,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -49,14 +53,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.arsin.ultimatecardash.core.AddonModuleId
+import ir.arsin.ultimatecardash.core.DashAccentPreset
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
 import ir.arsin.ultimatecardash.core.LocalDashPalette
+import ir.arsin.ultimatecardash.core.LocalPersianMode
+import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
+import ir.arsin.ultimatecardash.core.SpeedometerStyle
 import ir.arsin.ultimatecardash.core.tabularNumberStyle
 import ir.arsin.ultimatecardash.core.tr
 import ir.arsin.ultimatecardash.ui.chrome.DashActionButton
@@ -64,7 +73,8 @@ import ir.arsin.ultimatecardash.ui.chrome.DashCard
 import ir.arsin.ultimatecardash.ui.chrome.DashPill
 
 /**
- * Full Automotive Settings + Dedicated Android Kiosk Lock & Safe Debloat/Turbo Optimizer.
+ * Full Automotive Settings + Modular Hardware Add-Ons Center + Cockpit Themes +
+ * Smart Car Automation Rules + Dedicated Android Kiosk Lock & Safe Debloat/Turbo Optimizer.
  */
 @Composable
 fun SettingsAndOptimizerApp(state: DashUiState, vm: DashViewModel, activity: Activity) {
@@ -72,34 +82,39 @@ fun SettingsAndOptimizerApp(state: DashUiState, vm: DashViewModel, activity: Act
     var activeTab by remember { mutableIntStateOf(0) }
 
     val tabs = listOf(
-        Triple(0, Icons.Rounded.Lock, tr("Car Lock & Kiosk", "قفل خودرو و کیوسک")),
-        Triple(1, Icons.Rounded.Bolt, tr("Debloat & Turbo", "سبک‌سازی اندروید")),
-        Triple(2, Icons.Rounded.Usb, tr("Hardware & MCU", "سخت‌افزار و ولوم")),
-        Triple(3, Icons.Rounded.Palette, tr("Display & Lang", "نمایشگر و زبان")),
-        Triple(4, Icons.Rounded.Mic, tr("Voice & Maps", "صوت و نقشه"))
+        Triple(0, Icons.Rounded.Extension, tr("Add-On Modules", "ماژول‌های اختیاری")),
+        Triple(1, Icons.Rounded.Palette, tr("Cockpit & Style", "ظاهر و ولوم صفحه")),
+        Triple(2, Icons.Rounded.AutoAwesome, tr("Smart Car Rules", "قوانین هوشمند")),
+        Triple(3, Icons.Rounded.Lock, tr("Car Lock & Kiosk", "قفل خودرو و کیوسک")),
+        Triple(4, Icons.Rounded.Bolt, tr("Debloat & Turbo", "سبک‌سازی اندروید")),
+        Triple(5, Icons.Rounded.Usb, tr("Hardware & MCU", "MCU و شبیه‌ساز")),
+        Triple(6, Icons.Rounded.Mic, tr("Voice & Maps", "صوت و نقشه"))
     )
 
     Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Left Sidebar Navigation
-        DashCard(modifier = Modifier.width(230.dp).fillMaxHeight(), radius = 22.dp) {
-            Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Left Sidebar Navigation (7 crisp tabs)
+        DashCard(modifier = Modifier.width(226.dp).fillMaxHeight(), radius = 22.dp) {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 tabs.forEach { (idx, icon, title) ->
                     val sel = activeTab == idx
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(13.dp))
                             .background(if (sel) p.acc else p.card)
                             .clickable { activeTab = idx }
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(icon, null, tint = if (sel) p.onAcc else p.tx2, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(title, color = if (sel) p.onAcc else p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Icon(icon, null, tint = if (sel) p.onAcc else p.tx2, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text(title, color = if (sel) p.onAcc else p.tx, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -108,11 +123,219 @@ fun SettingsAndOptimizerApp(state: DashUiState, vm: DashViewModel, activity: Act
         // Right Content Panel
         DashCard(modifier = Modifier.weight(1f).fillMaxHeight(), radius = 24.dp) {
             when (activeTab) {
-                0 -> KioskLockTab(state, vm, activity)
-                1 -> SafeDebloatTurboTab(state, vm)
-                2 -> HardwareAndMcuTab(state, vm)
-                3 -> DisplayAndLangTab(state, vm)
-                4 -> VoiceAndMapsTab(state, vm)
+                0 -> ModularAddonsTab(state, vm)
+                1 -> CockpitAndStyleTab(state, vm)
+                2 -> SmartCarRulesTab(state, vm)
+                3 -> KioskLockTab(state, vm, activity)
+                4 -> SafeDebloatTurboTab(state, vm)
+                5 -> HardwareAndMcuTab(state, vm)
+                6 -> VoiceAndMapsTab(state, vm)
+            }
+        }
+    }
+}
+
+/**
+ * Optional Plug-In Hardware Modules Manager:
+ * Every external gadget (Waveshare Knob 1.8", CrowPanel, OBD-II, BLE TPMS, RTL-SDR, Dashcam, CAN Relays, LLM)
+ * is cleanly toggleable — zero RAM/CPU when OFF, plug-and-play when ON!
+ */
+@Composable
+private fun ModularAddonsTab(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    val fa = LocalPersianMode.current
+
+    Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(tr("Optional Hardware Add-On Modules", "ماژول‌های سخت‌افزاری اختیاری (پلاگین)"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    tr(
+                        "Everything works standalone on your touchscreen! Enable external modules only if you buy & plug them in (0% CPU/RAM when OFF).",
+                        "همه امکانات به‌صورت لمسی روی خود مانیتور کار می‌کنند! ماژول‌های سخت‌افزاری اضافه را فقط در صورت نیاز فعال کنید."
+                    ),
+                    color = p.tx2,
+                    fontSize = 12.sp
+                )
+            }
+            DashPill("${state.enabledAddons.size}/${AddonModuleId.entries.size} ON", p.accSoft, p.acc)
+        }
+
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            items(AddonModuleId.entries) { addon ->
+                val enabled = addon in state.enabledAddons
+                val statusTag = when (addon) {
+                    AddonModuleId.USB_ROTARY_DIALS -> if (state.leftDialConnected || state.rightDialConnected) "USB CONNECTED ✓" else if (enabled) "LISTENING USB" else "OFF (Touch Knobs Active)"
+                    AddonModuleId.OBD_CAN_ADAPTER -> if (state.obd.connected) "OBD LIVE ✓" else if (enabled) "READY" else "OFF (GPS Active)"
+                    AddonModuleId.DASHCAM_LOOP -> if (state.dashcamRecording) "REC ACTIVE" else if (enabled) "STANDBY" else "OFF"
+                    else -> if (enabled) "ENABLED" else "OFF (0 MB)"
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (enabled) p.accSoft.copy(alpha = 0.5f) else p.track.copy(alpha = 0.65f))
+                        .clickable { vm.setAddonEnabled(addon, !enabled) }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (fa) addon.titleFa else addon.titleEn, color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(statusTag, color = if (enabled) p.acc else p.tx2, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Text(if (fa) addon.hardwareFa else addon.hardwareEn, color = p.tx2, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { vm.setAddonEnabled(addon, it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = p.onAcc, checkedTrackColor = p.acc)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Cockpit Appearance, 6 Accent Presets, On-Screen Haptic Rotary Knobs Mode, Speedometer Style & Language.
+ */
+@Composable
+private fun CockpitAndStyleTab(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    val fa = LocalPersianMode.current
+    var vehicleNameInput by remember(state.smartRules.vehicleName) { mutableStateOf(state.smartRules.vehicleName) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(tr("Cockpit Style, On-Screen Knobs & Themes", "شخصی‌سازی داشبورد، ولوم صفحه و رنگ‌ها"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+
+        // 6 Bespoke Accent Swatches
+        Text(tr("Accent Color Palette", "تم رنگی نئون داشبورد"), color = p.tx2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DashAccentPreset.entries.forEach { preset ->
+                val sel = state.accentPreset == preset
+                val swatch = if (state.darkTheme) preset.darkAccent else preset.lightAccent
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (sel) swatch.copy(alpha = 0.22f) else p.track.copy(alpha = 0.55f))
+                        .border(if (sel) 2.dp else 0.dp, if (sel) swatch else Color.Transparent, RoundedCornerShape(14.dp))
+                        .clickable { vm.setAccentPreset(preset) }
+                        .padding(vertical = 8.dp)
+                ) {
+                    Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(swatch))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (fa) preset.labelFa.substringBefore(" ") else preset.labelEn.substringAfter(" "),
+                        color = if (sel) swatch else p.tx2,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // On-Screen Tactile Rotary Knobs Mode
+        Text(tr("On-Screen Haptic Rotary Knobs", "نمایش ولوم‌های لمسی روی صفحه"), color = p.tx2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OnScreenKnobsMode.entries.forEach { mode ->
+                val sel = state.onScreenKnobsMode == mode
+                DashActionButton(
+                    label = if (fa) mode.labelFa else mode.labelEn,
+                    accent = sel,
+                    height = 40.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = { vm.setOnScreenKnobsMode(mode) }
+                )
+            }
+        }
+
+        // Speedometer Gauge Style
+        Text(tr("Speedometer Cluster Style", "سبک کیلومترشمار داشبورد"), color = p.tx2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SpeedometerStyle.entries.forEach { style ->
+                val sel = state.speedometerStyle == style
+                DashActionButton(
+                    label = if (fa) style.labelFa else style.labelEn,
+                    accent = sel,
+                    height = 40.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = { vm.setSpeedometerStyle(style) }
+                )
+            }
+        }
+
+        // Custom Vehicle Name
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = vehicleNameInput,
+                onValueChange = { vehicleNameInput = it },
+                label = { Text(tr("Vehicle Badge Name", "نام خودرو در داشبورد"), color = p.tx2, fontSize = 12.sp) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
+                modifier = Modifier.weight(1f)
+            )
+            DashActionButton(label = tr("Save", "ذخیره"), accent = true, height = 46.dp, onClick = { vm.setVehicleName(vehicleNameInput); vm.showToast("Vehicle badge saved") })
+        }
+
+        SettingSwitchRow(tr("OLED Night Theme (Pure Black)", "تم شب OLED (مشکی مطلق)"), state.darkTheme) { vm.setDarkTheme(it) }
+        SettingSwitchRow(tr("Persian Language (فارسی)", "زبان فارسی (Persian / English)"), state.persian) { vm.setPersian(it) }
+        SettingSwitchRow(tr("Metric Units (km/h, °C)", "واحد متریک (کیلومتر و سانتی‌گراد)"), state.metricUnits) { vm.setMetricUnits(it) }
+
+        Column {
+            Text("${tr("Night Dimmer Brightness", "روشنایی نمایشگر")}: ${state.screenDimPercent}%", color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Slider(
+                value = state.screenDimPercent.toFloat(),
+                onValueChange = { vm.setScreenDimPercent(it.toInt()) },
+                valueRange = 25f..100f,
+                colors = SliderDefaults.colors(thumbColor = p.acc, activeTrackColor = p.acc, inactiveTrackColor = p.track)
+            )
+        }
+    }
+}
+
+/**
+ * Smart Automotive Automation Rules (Auto Night, SCV Speed Volume, Speed Limit Alert, Low-Volt Guard, Haptics).
+ */
+@Composable
+private fun SmartCarRulesTab(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    val r = state.smartRules
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(tr("Smart Car Automation & Safety Rules", "قوانین هوشمند و ایمنی رانندگی"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+
+        SettingSwitchRow(tr("Auto Day/Night Theme by Clock (19:00–06:00)", "تغییر خودکار تم شب و روز بر اساس ساعت"), r.autoNightByClock) { vm.setAutoNightByClock(it) }
+        SettingSwitchRow(tr("Speed-Sensitive Volume (GALA / SCV above 60 & 100 km/h)", "افزایش خودکار صدا با بالا رفتن سرعت (SCV)"), r.speedSensitiveVolume) { vm.setSpeedSensitiveVolume(it) }
+        SettingSwitchRow(tr("Low Car Battery Guard (Alert below 11.8V)", "هشدار افت ولتاژ باتری خودرو (زیر 11.8V)"), r.lowVoltageGuardEnabled) { vm.setLowVoltageGuard(it) }
+        SettingSwitchRow(tr("Haptic Tick Feedback on On-Screen Rotary Dials", "لرزش هپتیک هنگام چرخاندن ولوم روی صفحه"), r.hapticOnScreenKnobs) { vm.setHapticOnScreenKnobs(it) }
+        SettingSwitchRow(tr("Auto-Play Last Music on Head Unit Startup", "پخش خودکار آخرین آهنگ پس از روشن شدن"), r.autoPlayMediaOnBoot) { vm.setAutoPlayMediaOnBoot(it) }
+        SettingSwitchRow(tr("Park Safety Lock (Pause Video while driving)", "قفل ایمنی ویدیو حین حرکت"), state.parkSafetyLockEnabled) { vm.setParkSafetyLock(it) }
+
+        DashCard(backgroundColor = p.track.copy(alpha = 0.65f), radius = 16.dp) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(tr("Speed Limit Visual Alert", "هشدار سقف سرعت مجاز"), color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (r.speedLimitAlertKmh == 0) "OFF" else "${r.speedLimitAlertKmh} km/h",
+                        style = tabularNumberStyle(15f, FontWeight.ExtraBold, if (r.speedLimitAlertKmh > 0) p.heat else p.tx2)
+                    )
+                }
+                Slider(
+                    value = r.speedLimitAlertKmh.toFloat(),
+                    onValueChange = { vm.setSpeedLimitAlertKmh((it / 10f).toInt() * 10) },
+                    valueRange = 0f..200f,
+                    colors = SliderDefaults.colors(thumbColor = p.heat, activeTrackColor = p.heat, inactiveTrackColor = p.card)
+                )
             }
         }
     }
@@ -126,13 +349,13 @@ private fun KioskLockTab(state: DashUiState, vm: DashViewModel, activity: Activi
     val ramRatio = if (k.totalRamMb > 0) usedMb.toFloat() / k.totalRamMb else 0.4f
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text(tr("Dedicated Car Lock (Kiosk Mode)", "قفل اختصاصی روی مانیتور خودرو"), color = p.tx, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("${tr("Detected Unit", "پلتفرم شناسایی‌شده")}: ${k.detectedHeadUnitPlatform}", color = p.cool, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("Dedicated Car Lock (Kiosk Mode)", "قفل اختصاصی روی مانیتور خودرو"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("${tr("Detected Unit", "پلتفرم شناسایی‌شده")}: ${k.detectedHeadUnitPlatform}", color = p.cool, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             DashPill(
                 text = if (k.kioskLockActive) tr("LOCKED", "قفل فعال") else tr("UNLOCKED", "آزاد"),
@@ -142,25 +365,15 @@ private fun KioskLockTab(state: DashUiState, vm: DashViewModel, activity: Activi
             )
         }
 
-        // Live RAM Monitor + 1-Click Background Trimmer
         DashCard(backgroundColor = p.track.copy(alpha = 0.7f), radius = 18.dp) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Memory, null, tint = p.acc, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "RAM: ${k.availRamMb} MB Free / ${k.totalRamMb} MB Total",
-                            style = tabularNumberStyle(14f, FontWeight.Bold, p.tx)
-                        )
+                        Text("RAM: ${k.availRamMb} MB Free / ${k.totalRamMb} MB Total", style = tabularNumberStyle(14f, FontWeight.Bold, p.tx))
                     }
-                    DashActionButton(
-                        label = tr("Trim Background RAM", "آزادسازی رم"),
-                        icon = Icons.Rounded.CleaningServices,
-                        accent = true,
-                        height = 38.dp,
-                        onClick = { vm.trimRamNow() }
-                    )
+                    DashActionButton(label = tr("Trim Background RAM", "آزادسازی رم"), icon = Icons.Rounded.CleaningServices, accent = true, height = 36.dp, onClick = { vm.trimRamNow() })
                 }
                 LinearProgressIndicator(
                     progress = { ramRatio.coerceIn(0.05f, 1f) },
@@ -171,8 +384,7 @@ private fun KioskLockTab(state: DashUiState, vm: DashViewModel, activity: Activi
             }
         }
 
-        // Action Buttons: Default Home Launcher + Dedicated Lock Task
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DashActionButton(
                 label = if (k.isDefaultHomeLauncher) tr("Default Home: ACTIVE", "لانچر پیش‌فرض: فعال") else tr("Set as Default Car Launcher", "تنظیم به‌عنوان لانچر پیش‌فرض"),
                 icon = Icons.Rounded.Home,
@@ -190,34 +402,14 @@ private fun KioskLockTab(state: DashUiState, vm: DashViewModel, activity: Activi
             )
         }
 
-        // Boot / Screen / Immersive switches
         SettingSwitchRow(tr("Auto-Start on Cold Boot / ACC ON", "اجرای خودکار هنگام روشن شدن ماشین"), k.autoStartOnBoot) { vm.setAutoStartOnBoot(it) }
         SettingSwitchRow(tr("Keep Screen Awake (Never Auto-Sleep)", "روشن ماندن دائمی نمایشگر"), k.keepScreenOn) { vm.setKeepScreenOn(it) }
         SettingSwitchRow(tr("Immersive Fullscreen (Hide Android Bars)", "تمام‌صفحه (مخفی کردن نوارهای اندروید)"), k.immersiveFullscreen) { vm.setImmersiveFullscreen(it) }
 
-        // Status Badges + One-Time ADB Device Owner Command
         DashCard(backgroundColor = p.track.copy(alpha = 0.55f), radius = 16.dp) {
-            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "Device Owner: ${if (k.isDeviceOwner) "ACTIVE ✓" else "Not Set"} · Root (su): ${if (k.isRootAvailable) "Detected ✓" else "No"}",
-                    color = if (k.isDeviceOwner || k.isRootAvailable) p.acc else p.warn,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = tr(
-                        "For silent boot-time Kiosk Lock & zero-root debloat, run once from PC via ADB (or tools/arsin-car-optimizer.ps1):",
-                        "برای قفل دائمی بدون روت و غیرفعال‌سازی سرویس‌های اضافه، یک‌بار از کامپیوتر اسکریپت tools/arsin-car-optimizer را اجرا کنید:"
-                    ),
-                    color = p.tx2,
-                    fontSize = 12.sp
-                )
-                Text(
-                    text = vm.kioskManager.generateAdbLockCommand(),
-                    color = p.cool,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp
-                )
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Device Owner: ${if (k.isDeviceOwner) "ACTIVE ✓" else "Not Set"} · Root: ${if (k.isRootAvailable) "Detected ✓" else "No"}", color = if (k.isDeviceOwner || k.isRootAvailable) p.acc else p.warn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(vm.kioskManager.generateAdbLockCommand(), color = p.cool, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
         }
     }
@@ -228,36 +420,19 @@ private fun SafeDebloatTurboTab(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val k = state.kiosk
 
-    Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Shield, null, tint = p.acc, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(tr("Safe Android Service Optimizer", "بهینه‌ساز ایمن سرویس‌های اندروید"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Safe Android Service Optimizer", "بهینه‌ساز ایمن سرویس‌های اندروید"), color = p.tx, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
-                Text(
-                    tr(
-                        "MCU Safety Shield protects FYT/TS10/Allwinner/MTK audio, DSP, Bluetooth, CAN & reverse camera.",
-                        "سپر ایمنی MCU از صدا، بلوتوث، CAN و دوربین دنده عقب مانیتورهای FYT/TS10/MTK محافظت می‌کند."
-                    ),
-                    color = p.acc,
-                    fontSize = 12.sp
-                )
+                Text(tr("MCU Safety Shield protects FYT/TS10/Allwinner/MTK audio, DSP, BT, CAN & reverse cam.", "سپر ایمنی MCU از صدا، بلوتوث، CAN و دوربین دنده عقب محافظت می‌کند."), color = p.acc, fontSize = 11.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DashActionButton(
-                    label = tr("Turbo Optimize All", "سبک‌سازی کامل"),
-                    icon = Icons.Rounded.Bolt,
-                    accent = true,
-                    height = 40.dp,
-                    onClick = { vm.runFullDedicatedOptimize(disable = true) }
-                )
-                DashActionButton(
-                    label = tr("Restore All", "بازگردانی همه"),
-                    height = 40.dp,
-                    onClick = { vm.runFullDedicatedOptimize(disable = false) }
-                )
+                DashActionButton(label = tr("Turbo Optimize", "سبک‌سازی کامل"), icon = Icons.Rounded.Bolt, accent = true, height = 38.dp, onClick = { vm.runFullDedicatedOptimize(true) })
+                DashActionButton(label = tr("Restore All", "بازگردانی"), height = 38.dp, onClick = { vm.runFullDedicatedOptimize(false) })
             }
         }
 
@@ -270,18 +445,14 @@ private fun SafeDebloatTurboTab(state: DashUiState, vm: DashViewModel) {
                 Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Shield, null, tint = p.acc, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(8.dp))
-                    Text(tr("System is already super clean! No heavy bloatware packages detected.", "سیستم اندروید شما سبک است و برنامه سنگین اضافه‌ای یافت نشد."), color = p.tx, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("System is clean! No heavy bloatware packages detected.", "سیستم اندروید شما سبک است و برنامه سنگین اضافه‌ای یافت نشد."), color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 items(k.debloatCandidates) { item ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(p.track)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.track).padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -307,33 +478,32 @@ private fun SafeDebloatTurboTab(state: DashUiState, vm: DashViewModel) {
 private fun HardwareAndMcuTab(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(tr("Dual USB Rotary Dials & Head Unit MCU", "ولوم‌های USB و ارتباط با MCU مانیتور"), color = p.tx, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(tr("Head Unit MCU Bridge & Bench Simulator", "ارتباط MCU مانیتور و شبیه‌ساز تست"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
 
-        DashCard(backgroundColor = p.track.copy(alpha = 0.65f), radius = 18.dp) {
-            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Godwit USB HID Dials (CrowPanel 1.28\" / Waveshare Knob 1.8\")", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        DashCard(backgroundColor = p.track.copy(alpha = 0.65f), radius = 16.dp) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Optional USB HID Dials (Waveshare 1.8\" / CrowPanel 1.28\")", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Left Dial: ${if (state.leftDialConnected) "CONNECTED ✓" else "Not Plugged"} · Right Dial: ${if (state.rightDialConnected) "CONNECTED ✓" else "Not Plugged"}",
+                    "Module: ${if (AddonModuleId.USB_ROTARY_DIALS in state.enabledAddons) "ENABLED" else "DISABLED (Enable in Add-On Modules tab)"} · Left: ${if (state.leftDialConnected) "OK ✓" else "--"} · Right: ${if (state.rightDialConnected) "OK ✓" else "--"}",
                     color = if (state.leftDialConnected || state.rightDialConnected) p.acc else p.tx2,
-                    fontSize = 13.sp
+                    fontSize = 12.sp
                 )
-                Text("Steering Wheel Controls (SWC) KeyEvents are mapped automatically to Volume, Track & Voice.", color = p.tx2, fontSize = 12.sp)
             }
         }
 
-        Text(tr("Native MCU Shortcuts (${state.kiosk.detectedHeadUnitPlatform})", "میان‌برهای بومی MCU مانیتور"), color = p.tx2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(tr("Native MCU Shortcuts (${state.kiosk.detectedHeadUnitPlatform})", "میان‌برهای بومی MCU مانیتور"), color = p.tx2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DashActionButton(label = "MCU Radio", onClick = { vm.launchNativeRadio() }, modifier = Modifier.weight(1f))
             DashActionButton(label = "MCU BT Phone", onClick = { vm.launchNativePhone() }, modifier = Modifier.weight(1f))
-            DashActionButton(label = "DSP Equalizer", onClick = { vm.launchNativeDsp() }, modifier = Modifier.weight(1f))
-            DashActionButton(label = "360 / Rear Cam", onClick = { vm.launchNativeCamera() }, modifier = Modifier.weight(1f))
+            DashActionButton(label = "DSP EQ", onClick = { vm.launchNativeDsp() }, modifier = Modifier.weight(1f))
+            DashActionButton(label = "360 / Cam", onClick = { vm.launchNativeCamera() }, modifier = Modifier.weight(1f))
         }
 
-        Text(tr("Bench Gear Simulator (Test Reverse Camera & Park Lock)", "شبیه‌ساز دنده برای تست روی میز"), color = p.tx2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(tr("Bench Gear Simulator (Test Reverse Camera & Park Lock)", "شبیه‌ساز دنده برای تست روی میز"), color = p.tx2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("P", "R", "N", "D").forEach { g ->
                 DashActionButton(
                     label = "Gear $g",
@@ -348,41 +518,16 @@ private fun HardwareAndMcuTab(state: DashUiState, vm: DashViewModel) {
 }
 
 @Composable
-private fun DisplayAndLangTab(state: DashUiState, vm: DashViewModel) {
-    val p = LocalDashPalette.current
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text(tr("Display, Theme & Language", "نمایشگر، تم و زبان"), color = p.tx, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        SettingSwitchRow(tr("OLED Night Theme (Pure Black)", "تم شب OLED (مشکی مطلق)"), state.darkTheme) { vm.setDarkTheme(it) }
-        SettingSwitchRow(tr("Persian Language (فارسی)", "زبان فارسی (Persian / English)"), state.persian) { vm.setPersian(it) }
-        SettingSwitchRow(tr("Metric Units (km/h, °C)", "واحد متریک (کیلومتر و سانتی‌گراد)"), state.metricUnits) { vm.setMetricUnits(it) }
-        SettingSwitchRow(tr("Park Safety Lock (Pause video while driving)", "قفل ایمنی ویدیو حین حرکت"), state.parkSafetyLockEnabled) { vm.setParkSafetyLock(it) }
-
-        Column {
-            Text("${tr("Night Dimmer Brightness", "روشنایی نمایشگر")}: ${state.screenDimPercent}%", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Slider(
-                value = state.screenDimPercent.toFloat(),
-                onValueChange = { vm.setScreenDimPercent(it.toInt()) },
-                valueRange = 25f..100f,
-                colors = SliderDefaults.colors(thumbColor = p.acc, activeTrackColor = p.acc, inactiveTrackColor = p.track)
-            )
-        }
-    }
-}
-
-@Composable
 private fun VoiceAndMapsTab(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     var tilesPath by remember(state.offlineTilesPath) { mutableStateOf(state.offlineTilesPath) }
     var llmUrl by remember(state.llmEndpointUrl) { mutableStateOf(state.llmEndpointUrl) }
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(tr("Offline Maps & Voice Assistant", "نقشه آفلاین و دستیار صوتی"), color = p.tx, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(tr("Offline Maps & Voice Assistant", "نقشه آفلاین و دستیار صوتی"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
 
         OutlinedTextField(
             value = tilesPath,
@@ -393,7 +538,7 @@ private fun VoiceAndMapsTab(state: DashUiState, vm: DashViewModel) {
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
             modifier = Modifier.fillMaxWidth()
         )
-        DashActionButton(label = tr("Save Offline Map URI", "ذخیره مسیر نقشه آفلاین"), accent = true, height = 42.dp, onClick = { vm.setOfflineTilesPath(tilesPath) })
+        DashActionButton(label = tr("Save Offline Map URI", "ذخیره مسیر نقشه آفلاین"), accent = true, height = 40.dp, onClick = { vm.setOfflineTilesPath(tilesPath) })
 
         OutlinedTextField(
             value = llmUrl,
@@ -409,11 +554,7 @@ private fun VoiceAndMapsTab(state: DashUiState, vm: DashViewModel) {
             DashActionButton(label = tr("Test Voice Assistant", "تست دستیار صوتی"), icon = Icons.Rounded.Mic, accent = true, onClick = { vm.startVoiceAssistant() })
         }
 
-        Text(
-            text = "ArsinUltimateCarDash v1.0.0 (MIT) · Android 8.0+ (API 26) Port inspired by TrailCurrent Godwit.",
-            color = p.tx2,
-            fontSize = 12.sp
-        )
+        Text("ArsinUltimateCarDash v1.1.0 (MIT) · Android 8.0+ (API 26) Modular Cockpit.", color = p.tx2, fontSize = 12.sp)
     }
 }
 
@@ -426,11 +567,11 @@ private fun SettingSwitchRow(title: String, checked: Boolean, onCheckedChange: (
             .clip(RoundedCornerShape(14.dp))
             .background(p.track.copy(alpha = 0.65f))
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,

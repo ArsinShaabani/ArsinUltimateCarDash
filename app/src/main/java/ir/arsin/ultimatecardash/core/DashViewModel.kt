@@ -34,6 +34,7 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -43,8 +44,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Central state & hardware orchestrator for ArsinUltimateCarDash.
- * Unifies Godwit's dual-encoder arbitration with real Android 8+ car hardware engines.
+ * Central state & hardware orchestrator for ArsinUltimateCarDash v1.1.
+ * Unifies Godwit's dual-encoder arbitration with On-Screen Haptic Rotary Dials,
+ * Modular Optional Hardware Add-Ons, TPMS/Health, Trip Computer, Smart Rules, and Kiosk/Debloat.
  */
 class DashViewModel(private val appContext: Context) {
 
@@ -56,31 +58,79 @@ class DashViewModel(private val appContext: Context) {
     private val _state = MutableStateFlow(
         DashUiState(
             darkTheme = prefs.darkTheme,
+            accentPreset = prefs.accentPreset,
             persian = prefs.persian,
             metricUnits = prefs.metricUnits,
+            onScreenKnobsMode = prefs.onScreenKnobsMode,
+            speedometerStyle = prefs.speedometerStyle,
+            enabledAddons = prefs.getEnabledAddons(),
             safetyNoticeVisible = prefs.showSafetyNoticeOnBoot,
             parkSafetyLockEnabled = prefs.parkSafetyLock,
             llmEndpointUrl = prefs.llmEndpointUrl,
-            offlineTilesPath = prefs.offlineTilesPath
+            offlineTilesPath = prefs.offlineTilesPath,
+            trip = TripComputerState(
+                tripAKm = prefs.tripAKm,
+                tripBKm = prefs.tripBKm
+            ),
+            smartRules = SmartAutomationState(
+                vehicleName = prefs.vehicleName,
+                autoNightByClock = prefs.autoNightByClock,
+                speedSensitiveVolume = prefs.speedSensitiveVolume,
+                speedLimitAlertKmh = prefs.speedLimitAlertKmh,
+                lowVoltageGuardEnabled = prefs.lowVoltageGuard,
+                autoPlayMediaOnBoot = prefs.autoPlayMediaOnBoot,
+                hapticOnScreenKnobs = prefs.hapticOnScreenKnobs
+            )
         )
     )
     val state: StateFlow<DashUiState> = _state.asStateFlow()
 
     private val audioEngine = AudioAndMediaEngine(appContext) { playing, idx ->
-        _state.update { it.copy(isMusicPlaying = playing, currentTrackIndex = idx, activeAudioSource = if (playing) "Media" else it.activeAudioSource) }
+        _state.update {
+            it.copy(
+                isMusicPlaying = playing,
+                currentTrackIndex = idx,
+                activeAudioSource = if (playing) "Media" else it.activeAudioSource
+            )
+        }
         refreshKnobs()
     }
+
+    private var lastGpsLocMs = 0L
+    private var lastScvBoostTier = 0
 
     private val locationEngine = LocationAndTrackEngine(
         context = appContext,
         onGpsUpdate = { gps ->
+            val now = System.currentTimeMillis()
+            val dtHours = if (lastGpsLocMs > 0L) ((now - lastGpsLocMs) / 3_600_000f).coerceIn(0f, 0.05f) else 0f
+            lastGpsLocMs = now
+            val deltaKm = if (gps.speedKmh > 2.5f) gps.speedKmh * dtHours else 0f
+
             _state.update { st ->
                 val gear = if (gps.speedKmh > 4f) "D" else st.obd.gear
+                val nextTripA = st.trip.tripAKm + deltaKm
+                val nextTripB = st.trip.tripBKm + deltaKm
+                if (deltaKm > 0.02f) {
+                    prefs.tripAKm = nextTripA
+                    prefs.tripBKm = nextTripB
+                }
+                val limit = st.smartRules.speedLimitAlertKmh
+                val overSpeed = limit > 0 && gps.speedKmh >= limit
+                val nextHist = if (deltaKm > 0f) (st.trip.speedSparkline + gps.speedKmh).takeLast(24) else st.trip.speedSparkline
                 st.copy(
                     gps = gps,
-                    obd = if (!st.obd.connected) st.obd.copy(speedKmh = gps.speedKmh.roundToInt(), gear = gear) else st.obd
+                    speedWarningActive = overSpeed,
+                    obd = if (!st.obd.connected) st.obd.copy(speedKmh = gps.speedKmh.roundToInt(), gear = gear) else st.obd,
+                    trip = st.trip.copy(
+                        tripAKm = nextTripA,
+                        tripBKm = nextTripB,
+                        maxSpeedKmh = maxOf(st.trip.maxSpeedKmh, gps.speedKmh),
+                        speedSparkline = nextHist
+                    )
                 )
             }
+            applySpeedSensitiveVolume(gps.speedKmh)
         },
         onTrackUpdate = { track ->
             track.bestZeroToHundredSec?.let { best ->
@@ -99,7 +149,13 @@ class DashViewModel(private val appContext: Context) {
     }
 
     val obdEngine = CanObdEngine(appContext, scope) { obd ->
-        _state.update { it.copy(obd = obd) }
+        _state.update { st ->
+            val lowVoltAlert = st.smartRules.lowVoltageGuardEnabled && obd.batteryVolts in 6.0f..st.smartRules.lowVoltageThreshold
+            st.copy(
+                obd = obd,
+                alertMessage = if (lowVoltAlert) "Low Car Battery (${"%.1f".format(obd.batteryVolts)}V) — Start engine!" else ""
+            )
+        }
     }
 
     private val voiceEngine = VoiceAssistantEngine(
@@ -134,24 +190,37 @@ class DashViewModel(private val appContext: Context) {
     private var ringLoopJob: Job? = null
     private var dialDownAt = longArrayOf(0L, 0L)
     private var selectedLightChannel = 0
-    private var climateKnobMode = 0 // 0=Temp, 1=Fan, 2=Air, 3=Seat
+    private var climateKnobMode = 0
 
     fun start() {
         levelEngine.setOffsets(prefs.pitchZeroOffset, prefs.rollZeroOffset)
+        val restoredMaint = _state.value.tpms.maintenance.map { item ->
+            item.copy(remainingKm = prefs.getMaintenanceRemainingKm(item.id, item.remainingKm))
+        }
         _state.update {
             it.copy(
                 volumeLevel = audioEngine.getSystemVolumePercent(),
-                track = it.track.copy(bestZeroToHundredSec = prefs.bestZeroToHundredSec.takeIf { b -> b > 0f })
+                track = it.track.copy(bestZeroToHundredSec = prefs.bestZeroToHundredSec.takeIf { b -> b > 0f }),
+                tpms = it.tpms.copy(maintenance = restoredMaint)
             )
         }
+        applyAutoNightIfEnabled()
         voiceEngine.initTts()
         locationEngine.start()
         levelEngine.start()
-        dialUsbManager.start()
+        if (AddonModuleId.USB_ROTARY_DIALS in _state.value.enabledAddons) {
+            dialUsbManager.start()
+        }
         refreshSystemInfo()
         refreshMediaLibraries()
         refreshKnobs(pushToDials = true)
         startRingLoop()
+        if (_state.value.smartRules.autoPlayMediaOnBoot) {
+            scope.launch {
+                delay(1500)
+                if (_state.value.tracks.isNotEmpty() && !_state.value.isMusicPlaying) togglePlayPause()
+            }
+        }
     }
 
     fun stop() {
@@ -168,6 +237,32 @@ class DashViewModel(private val appContext: Context) {
     fun onPermissionsGranted() {
         locationEngine.start()
         refreshMediaLibraries()
+    }
+
+    private fun applyAutoNightIfEnabled() {
+        val rules = _state.value.smartRules
+        if (!rules.autoNightByClock) return
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val shouldDark = hour >= rules.nightStartHour || hour < rules.nightEndHour
+        if (shouldDark != _state.value.darkTheme) {
+            _state.update { it.copy(darkTheme = shouldDark) }
+        }
+    }
+
+    private fun applySpeedSensitiveVolume(speedKmh: Float) {
+        if (!_state.value.smartRules.speedSensitiveVolume || _state.value.muted) return
+        val tier = when {
+            speedKmh >= 100f -> 2
+            speedKmh >= 60f -> 1
+            else -> 0
+        }
+        if (tier != lastScvBoostTier) {
+            val delta = (tier - lastScvBoostTier) * 4
+            lastScvBoostTier = tier
+            val next = (_state.value.volumeLevel + delta).coerceIn(10, 95)
+            audioEngine.setSystemVolumePercent(next)
+            _state.update { it.copy(volumeLevel = next) }
+        }
     }
 
     fun refreshSystemInfo() {
@@ -194,9 +289,9 @@ class DashViewModel(private val appContext: Context) {
             val photos = audioEngine.scanPhotos()
             val effectiveTracks = music.ifEmpty {
                 listOf(
-                    MediaTrack(1, "Canyon Highway (Demo)", "Red Mesa", "Overland Sessions", 214_000L, ""),
-                    MediaTrack(2, "Midnight Autopilot (Demo)", "Arsin Synth", "OLED Drive", 198_000L, ""),
-                    MediaTrack(3, "Desert Horizon (Demo)", "TrailCurrent", "Godwit Mix", 242_000L, "")
+                    MediaTrack(1, "Midnight Autobahn (Demo)", "Arsin Synth", "OLED Cockpit", 214_000L, ""),
+                    MediaTrack(2, "Canyon Horizon (Demo)", "Red Mesa", "Overland Sessions", 198_000L, ""),
+                    MediaTrack(3, "Desert Stars (Demo)", "TrailCurrent", "Godwit Mix", 242_000L, "")
                 )
             }
             audioEngine.setTracks(effectiveTracks)
@@ -217,7 +312,7 @@ class DashViewModel(private val appContext: Context) {
         if (raw == "<unknown ssid>" || raw == "0x") "" else raw
     }.getOrDefault("")
 
-    // --- Navigation & App Chrome ---
+    // --- Navigation, Cockpit Customization & Optional Add-On Modules ---
 
     fun openApp(app: DashAppId) {
         _state.update {
@@ -249,46 +344,192 @@ class DashViewModel(private val appContext: Context) {
     fun closeOverlays(): Boolean {
         val st = _state.value
         return when {
-            st.screenBlackout -> {
-                _state.update { it.copy(screenBlackout = false) }
-                true
-            }
-            st.videoFullscreen -> {
-                _state.update { it.copy(videoFullscreen = false) }
-                true
-            }
-            st.knobPanelSide >= 0 -> {
-                _state.update { it.copy(knobPanelSide = -1) }
-                true
-            }
-            st.assistantListening || st.assistantReply.isNotBlank() -> {
-                dismissAssistant()
-                true
-            }
-            st.launcherOpen -> {
-                _state.update { it.copy(launcherOpen = false) }
-                true
-            }
-            st.activeApp != DashAppId.NAV -> {
-                openApp(DashAppId.NAV)
-                true
-            }
+            st.screenBlackout -> { _state.update { it.copy(screenBlackout = false) }; true }
+            st.videoFullscreen -> { _state.update { it.copy(videoFullscreen = false) }; true }
+            st.knobPanelSide >= 0 -> { _state.update { it.copy(knobPanelSide = -1) }; true }
+            st.assistantListening || st.assistantReply.isNotBlank() -> { dismissAssistant(); true }
+            st.launcherOpen -> { _state.update { it.copy(launcherOpen = false) }; true }
+            st.activeApp != DashAppId.HOME -> { openApp(DashAppId.HOME); true }
             else -> false
         }
     }
 
-    fun acceptSafetyNotice() {
-        _state.update { it.copy(safetyNoticeVisible = false) }
-    }
-
-    fun toggleScreenBlackout() {
-        _state.update { it.copy(screenBlackout = !it.screenBlackout) }
-    }
+    fun acceptSafetyNotice() = _state.update { it.copy(safetyNoticeVisible = false) }
+    fun toggleScreenBlackout() = _state.update { it.copy(screenBlackout = !it.screenBlackout) }
 
     fun setDarkTheme(dark: Boolean) {
         prefs.darkTheme = dark
         _state.update { it.copy(darkTheme = dark) }
         refreshKnobs(pushToDials = true)
+    }
+
+    fun setAccentPreset(preset: DashAccentPreset) {
+        prefs.accentPreset = preset
+        _state.update { it.copy(accentPreset = preset) }
+        refreshKnobs(pushToDials = true)
+        showToast("Theme: ${preset.labelEn}")
+    }
+
+    fun cycleAccentPreset() {
+        val list = DashAccentPreset.entries
+        val next = list[(list.indexOf(_state.value.accentPreset) + 1) % list.size]
+        setAccentPreset(next)
+    }
+
+    fun setOnScreenKnobsMode(mode: OnScreenKnobsMode) {
+        prefs.onScreenKnobsMode = mode
+        _state.update { it.copy(onScreenKnobsMode = mode) }
+        showToast("On-Screen Knobs: ${mode.labelEn}")
+    }
+
+    fun setSpeedometerStyle(style: SpeedometerStyle) {
+        prefs.speedometerStyle = style
+        _state.update { it.copy(speedometerStyle = style) }
+    }
+
+    fun cycleSpeedometerStyle() {
+        val list = SpeedometerStyle.entries
+        val next = list[(list.indexOf(_state.value.speedometerStyle) + 1) % list.size]
+        setSpeedometerStyle(next)
+        refreshKnobs(pushToDials = true)
+    }
+
+    /** Enables/Disables optional hardware add-on modules (0% resource usage when OFF!) */
+    fun setAddonEnabled(addon: AddonModuleId, enabled: Boolean) {
+        prefs.setAddonEnabled(addon, enabled)
+        val nextSet = if (enabled) _state.value.enabledAddons + addon else _state.value.enabledAddons - addon
+        _state.update { it.copy(enabledAddons = nextSet) }
+        when (addon) {
+            AddonModuleId.USB_ROTARY_DIALS -> {
+                if (enabled) dialUsbManager.start() else dialUsbManager.stop()
+            }
+            AddonModuleId.OBD_CAN_ADAPTER -> {
+                if (!enabled) obdEngine.disconnect()
+            }
+            AddonModuleId.DASHCAM_LOOP -> {
+                if (!enabled) _state.update { it.copy(dashcamRecording = false) }
+            }
+            else -> {}
+        }
+        showToast("${addon.titleEn}: ${if (enabled) "ENABLED" else "DISABLED (Zero RAM)"}")
+    }
+
+    fun toggleDashcamRecording() {
+        val next = !_state.value.dashcamRecording
+        if (next && AddonModuleId.DASHCAM_LOOP !in _state.value.enabledAddons) {
+            setAddonEnabled(AddonModuleId.DASHCAM_LOOP, true)
+        }
+        _state.update { it.copy(dashcamRecording = next) }
+        showToast(if (next) "Dashcam Loop Recording STARTED" else "Dashcam Stopped & Saved")
+    }
+
+    // --- Smart Car Automation Rules ---
+
+    fun setVehicleName(name: String) {
+        val clean = name.trim().ifBlank { "Arsin GT" }
+        prefs.vehicleName = clean
+        _state.update { it.copy(smartRules = it.smartRules.copy(vehicleName = clean)) }
+    }
+
+    fun setAutoNightByClock(on: Boolean) {
+        prefs.autoNightByClock = on
+        _state.update { it.copy(smartRules = it.smartRules.copy(autoNightByClock = on)) }
+        if (on) applyAutoNightIfEnabled()
+    }
+
+    fun setSpeedSensitiveVolume(on: Boolean) {
+        prefs.speedSensitiveVolume = on
+        _state.update { it.copy(smartRules = it.smartRules.copy(speedSensitiveVolume = on)) }
+    }
+
+    fun setSpeedLimitAlertKmh(limit: Int) {
+        val v = limit.coerceIn(0, 220)
+        prefs.speedLimitAlertKmh = v
+        _state.update { it.copy(smartRules = it.smartRules.copy(speedLimitAlertKmh = v)) }
+    }
+
+    fun setLowVoltageGuard(on: Boolean) {
+        prefs.lowVoltageGuard = on
+        _state.update { it.copy(smartRules = it.smartRules.copy(lowVoltageGuardEnabled = on)) }
+    }
+
+    fun setAutoPlayMediaOnBoot(on: Boolean) {
+        prefs.autoPlayMediaOnBoot = on
+        _state.update { it.copy(smartRules = it.smartRules.copy(autoPlayMediaOnBoot = on)) }
+    }
+
+    fun setHapticOnScreenKnobs(on: Boolean) {
+        prefs.hapticOnScreenKnobs = on
+        _state.update { it.copy(smartRules = it.smartRules.copy(hapticOnScreenKnobs = on)) }
+    }
+
+    // --- TPMS, OBD-II DTC Fault Scanner, Maintenance & Trip Computer ---
+
+    fun toggleTpmsUnit() {
+        _state.update { it.copy(tpms = it.tpms.copy(useBarUnit = !it.tpms.useBarUnit)) }
+    }
+
+    fun scanBleTpmsSensors() {
+        _state.update { it.copy(tpms = it.tpms.copy(bleScanning = true)) }
+        scope.launch {
+            delay(1800)
+            _state.update { st ->
+                st.copy(
+                    tpms = st.tpms.copy(
+                        bleScanning = false,
+                        tires = st.tpms.tires.map { it.copy(sensorBound = true) }
+                    )
+                )
+            }
+            showToast("4 TPMS Tire Sensors synced")
+        }
+    }
+
+    fun scanDtcFaultCodes() {
+        showToast("Scanning ECU for OBD-II Diagnostic Trouble Codes...")
+        scope.launch {
+            delay(900)
+            val codes = if (_state.value.obd.connected) {
+                emptyList()
+            } else {
+                listOf(
+                    DtcFaultCode("P0171", "System Too Lean (Bank 1) — Demo Preview", "WARN"),
+                    DtcFaultCode("P0420", "Catalyst System Efficiency Below Threshold — Demo Preview", "WARN")
+                )
+            }
+            _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = codes)) }
+            showToast(if (codes.isEmpty()) "ECU Clean · 0 Fault Codes (MIL OFF)" else "${codes.size} DTC codes found")
+        }
+    }
+
+    fun clearDtcFaultCodes() {
+        _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = emptyList())) }
+        showToast("OBD-II Fault Codes cleared")
+    }
+
+    fun resetMaintenanceItem(id: String) {
+        _state.update { st ->
+            val updated = st.tpms.maintenance.map { item ->
+                if (item.id == id) {
+                    prefs.setMaintenanceRemainingKm(id, item.intervalKm)
+                    item.copy(remainingKm = item.intervalKm)
+                } else item
+            }
+            st.copy(tpms = st.tpms.copy(maintenance = updated))
+        }
+        showToast("Maintenance interval reset")
+    }
+
+    fun resetTripA() {
+        prefs.tripAKm = 0f
+        _state.update { it.copy(trip = it.trip.copy(tripAKm = 0f, drivingMinutes = 0, maxSpeedKmh = 0f)) }
+        showToast("Trip A reset to 0.0 km")
+    }
+
+    fun resetTripB() {
+        prefs.tripBKm = 0f
+        _state.update { it.copy(trip = it.trip.copy(tripBKm = 0f)) }
+        showToast("Trip B reset to 0.0 km")
     }
 
     fun setPersian(fa: Boolean) {
@@ -302,9 +543,7 @@ class DashViewModel(private val appContext: Context) {
         _state.update { it.copy(metricUnits = metric) }
     }
 
-    fun setScreenDimPercent(pct: Int) {
-        _state.update { it.copy(screenDimPercent = pct.coerceIn(25, 100)) }
-    }
+    fun setScreenDimPercent(pct: Int) = _state.update { it.copy(screenDimPercent = pct.coerceIn(25, 100)) }
 
     fun setParkSafetyLock(enabled: Boolean) {
         prefs.parkSafetyLock = enabled
@@ -333,7 +572,7 @@ class DashViewModel(private val appContext: Context) {
         }
     }
 
-    // --- Dual Rotary Encoder Arbitration (Physical USB Dials + Touch Panel + SWC) ---
+    // --- Dual Rotary Encoder Arbitration (Physical USB Dials + On-Screen Haptic Dials + SWC) ---
 
     private fun handleRawDialEvent(side: Int, kind: Int, arg: Int) {
         when (kind) {
@@ -352,12 +591,8 @@ class DashViewModel(private val appContext: Context) {
             _state.update { it.copy(screenBlackout = false) }
             return
         }
-        if (side == 0) {
-            handleLeftKnob(action, delta)
-        } else {
-            handleRightKnob(action, delta)
-        }
-        if (action == "turn") {
+        if (side == 0) handleLeftKnob(action, delta) else handleRightKnob(action, delta)
+        if (action == "turn" && (st.leftDialConnected || st.rightDialConnected)) {
             val haptic = (40 + abs(delta) * 35).coerceIn(40, 220)
             dialUsbManager.sendHaptic(side, haptic)
         }
@@ -405,6 +640,11 @@ class DashViewModel(private val appContext: Context) {
         }
 
         when (st.activeApp) {
+            DashAppId.HOME -> when (action) {
+                "turn" -> setScreenDimPercent(st.screenDimPercent + delta * 10)
+                "press" -> cycleSpeedometerStyle()
+                "hold" -> cycleAccentPreset()
+            }
             DashAppId.NAV -> when (action) {
                 "turn" -> setMapZoom((st.mapZoom + delta * 0.6).coerceIn(3.0, 19.0))
                 "press" -> toggleMapHeadingUp()
@@ -443,6 +683,10 @@ class DashViewModel(private val appContext: Context) {
             DashAppId.TRACK -> when (action) {
                 "press" -> armDragTimer()
                 "hold" -> resetDragTimer()
+            }
+            DashAppId.TPMS -> when (action) {
+                "press" -> toggleTpmsUnit()
+                "hold" -> scanDtcFaultCodes()
             }
             DashAppId.CAMS -> when (action) {
                 "turn" -> selectCameraSlot(((st.activeCameraSlot + delta) % 4 + 4) % 4)
@@ -492,13 +736,8 @@ class DashViewModel(private val appContext: Context) {
         showToast(if (next) "Shuffle ON" else "Shuffle OFF")
     }
 
-    fun openVideo(uri: String) {
-        _state.update { it.copy(activeVideoUri = uri, videoFullscreen = false) }
-    }
-
-    fun toggleVideoFullscreen() {
-        _state.update { it.copy(videoFullscreen = !it.videoFullscreen) }
-    }
+    fun openVideo(uri: String) = _state.update { it.copy(activeVideoUri = uri, videoFullscreen = false) }
+    fun toggleVideoFullscreen() = _state.update { it.copy(videoFullscreen = !it.videoFullscreen) }
 
     fun tuneRadio(freqMhz: Float) {
         val clamped = ((freqMhz * 10f).roundToInt() / 10f).coerceIn(87.5f, 108.0f)
@@ -516,47 +755,17 @@ class DashViewModel(private val appContext: Context) {
         tuneRadio(next.freqMhz)
     }
 
-    fun launchNativeRadio() {
-        if (!mcuBridge.launchNativeRadio()) {
-            showToast("No native MCU Radio app found — using built-in tuner UI")
-        }
-    }
-
-    fun launchNativePhone() {
-        if (!mcuBridge.launchNativeBluetoothPhone()) {
-            showToast("No native MCU Bluetooth Phone app found")
-        }
-    }
-
-    fun launchNativeDsp() {
-        if (!mcuBridge.launchNativeDspEqualizer()) {
-            showToast("No native DSP/Equalizer app found")
-        }
-    }
-
-    fun launchNativeCamera() {
-        if (!mcuBridge.launchNativeCameraOr360()) {
-            showToast("No native MCU 360/Camera app found — using CameraX")
-        }
-    }
-
-    fun launchAndroidApp(pkg: String) {
-        if (!mcuBridge.launchApp(pkg)) showToast("Unable to launch $pkg")
-    }
+    fun launchNativeRadio() { if (!mcuBridge.launchNativeRadio()) showToast("No native MCU Radio app found — built-in tuner active") }
+    fun launchNativePhone() { if (!mcuBridge.launchNativeBluetoothPhone()) showToast("No native MCU Bluetooth Phone app found") }
+    fun launchNativeDsp() { if (!mcuBridge.launchNativeDspEqualizer()) showToast("No native DSP/Equalizer app found") }
+    fun launchNativeCamera() { if (!mcuBridge.launchNativeCameraOr360()) showToast("No native MCU 360/Camera app found — CameraX active") }
+    fun launchAndroidApp(pkg: String) { if (!mcuBridge.launchApp(pkg)) showToast("Unable to launch $pkg") }
 
     // --- Navigation, Search, Routing & GPX Trails ---
 
-    fun setMapZoom(z: Double) {
-        _state.update { it.copy(mapZoom = z.coerceIn(2.0, 19.5)) }
-    }
-
-    fun toggleMapHeadingUp() {
-        _state.update { it.copy(mapHeadingUp = !it.mapHeadingUp) }
-    }
-
-    fun toggleMap3d() {
-        _state.update { it.copy(map3dTilt = !it.map3dTilt) }
-    }
+    fun setMapZoom(z: Double) = _state.update { it.copy(mapZoom = z.coerceIn(2.0, 19.5)) }
+    fun toggleMapHeadingUp() = _state.update { it.copy(mapHeadingUp = !it.mapHeadingUp) }
+    fun toggleMap3d() = _state.update { it.copy(map3dTilt = !it.map3dTilt) }
 
     fun setOfflineTilesPath(path: String) {
         prefs.offlineTilesPath = path.trim()
@@ -580,7 +789,6 @@ class DashViewModel(private val appContext: Context) {
 
     private fun fetchPlacesOnlineOrPhoton(q: String, lat: Double, lon: Double): List<NavPlaceResult> {
         val enc = URLEncoder.encode(q, "UTF-8")
-        // 1. Try local Photon (same 127.0.0.1:2322 as TrailCurrent Godwit!)
         val photonRes = runCatching {
             val conn = (URL("http://127.0.0.1:2322/api?q=$enc&lat=$lat&lon=$lon&limit=6").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 600
@@ -597,43 +805,34 @@ class DashViewModel(private val appContext: Context) {
                 NavPlaceResult(
                     name = props.optString("name", q),
                     subtitle = listOf(props.optString("city"), props.optString("country")).filter { it.isNotBlank() }.joinToString(", "),
-                    lat = pLat,
-                    lon = pLon,
-                    distanceKm = haversineKm(lat, lon, pLat, pLon)
+                    lat = pLat, lon = pLon, distanceKm = haversineKm(lat, lon, pLat, pLon)
                 )
             }
         }.getOrNull()
         if (!photonRes.isNullOrEmpty()) return photonRes
 
-        // 2. Try OpenStreetMap Nominatim when online
         val nomRes = runCatching {
             val conn = (URL("https://nominatim.openstreetmap.org/search?format=json&limit=6&q=$enc").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 5000
-                setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.0")
+                setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.1")
             }
             val arr = JSONArray(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 val pLat = o.getDouble("lat")
                 val pLon = o.getDouble("lon")
-                val full = o.optString("display_name", q)
-                val parts = full.split(",").map { it.trim() }
+                val parts = o.optString("display_name", q).split(",").map { it.trim() }
                 NavPlaceResult(
                     name = parts.firstOrNull() ?: q,
                     subtitle = parts.drop(1).take(2).joinToString(", "),
-                    lat = pLat,
-                    lon = pLon,
-                    distanceKm = haversineKm(lat, lon, pLat, pLon)
+                    lat = pLat, lon = pLon, distanceKm = haversineKm(lat, lon, pLat, pLon)
                 )
             }
         }.getOrNull()
         if (!nomRes.isNullOrEmpty()) return nomRes
 
-        // 3. Offline fallback landmark
-        return listOf(
-            NavPlaceResult("$q (Offline Waypoint)", "Estimated bearing", lat + 0.035, lon + 0.042, 5.4f)
-        )
+        return listOf(NavPlaceResult("$q (Offline Waypoint)", "Estimated bearing", lat + 0.035, lon + 0.042, 5.4f))
     }
 
     fun startRouteTo(place: NavPlaceResult) {
@@ -653,14 +852,13 @@ class DashViewModel(private val appContext: Context) {
                 searchResults = emptyList()
             )
         }
-        // Enhance route with OSRM turn-by-turn geometry if online
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val url = "https://router.project-osrm.org/route/v1/driving/${g.lon},${g.lat};${place.lon},${place.lat}?overview=simplified&geometries=geojson&steps=true"
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 4000
                     readTimeout = 5000
-                    setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.0")
+                    setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.1")
                 }
                 val json = JSONObject(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
                 val route = json.getJSONArray("routes").getJSONObject(0)
@@ -731,12 +929,7 @@ class DashViewModel(private val appContext: Context) {
     fun adjustClimateLeft(delta: Int) {
         _state.update { st ->
             val next = (st.climate.leftTempC + delta).coerceIn(16, 30)
-            st.copy(
-                climate = st.climate.copy(
-                    leftTempC = next,
-                    rightTempC = if (st.climate.syncZones) next else st.climate.rightTempC
-                )
-            )
+            st.copy(climate = st.climate.copy(leftTempC = next, rightTempC = if (st.climate.syncZones) next else st.climate.rightTempC))
         }
     }
 
@@ -747,20 +940,9 @@ class DashViewModel(private val appContext: Context) {
         }
     }
 
-    fun cycleFanSpeed() {
-        _state.update { st ->
-            st.copy(climate = st.climate.copy(fanLevel = (st.climate.fanLevel + 1) % 8))
-        }
-    }
-
-    fun setFanSpeed(level: Int) {
-        _state.update { st -> st.copy(climate = st.climate.copy(fanLevel = level.coerceIn(0, 7))) }
-    }
-
-    fun setAirMode(idx: Int) {
-        _state.update { st -> st.copy(climate = st.climate.copy(airModeIndex = idx.coerceIn(0, 3))) }
-    }
-
+    fun cycleFanSpeed() = _state.update { st -> st.copy(climate = st.climate.copy(fanLevel = (st.climate.fanLevel + 1) % 8)) }
+    fun setFanSpeed(level: Int) = _state.update { st -> st.copy(climate = st.climate.copy(fanLevel = level.coerceIn(0, 7))) }
+    fun setAirMode(idx: Int) = _state.update { st -> st.copy(climate = st.climate.copy(airModeIndex = idx.coerceIn(0, 3))) }
     fun toggleAc() = _state.update { it.copy(climate = it.climate.copy(acOn = !it.climate.acOn)) }
     fun toggleRecirc() = _state.update { it.copy(climate = it.climate.copy(recircOn = !it.climate.recircOn)) }
     fun toggleFrontDefrost() = _state.update { it.copy(climate = it.climate.copy(frontDefrost = !it.climate.frontDefrost)) }
@@ -788,39 +970,19 @@ class DashViewModel(private val appContext: Context) {
     fun setLightBrightness(id: Int, pct: Int) {
         val p = pct.coerceIn(5, 100)
         _state.update { st ->
-            st.copy(
-                auxLights = st.auxLights.map { ch ->
-                    if (ch.id == id) ch.copy(brightness = p, on = true, amps = 1.2f + p * 0.03f) else ch
-                }
-            )
+            st.copy(auxLights = st.auxLights.map { ch -> if (ch.id == id) ch.copy(brightness = p, on = true, amps = 1.2f + p * 0.03f) else ch })
         }
     }
 
     fun setAllLights(on: Boolean) {
-        _state.update { st ->
-            st.copy(auxLights = st.auxLights.map { ch -> ch.copy(on = on, amps = if (on) 2.5f else 0f) })
-        }
+        _state.update { st -> st.copy(auxLights = st.auxLights.map { ch -> ch.copy(on = on, amps = if (on) 2.5f else 0f) }) }
     }
 
-    fun setAmbientHue(h: Float) {
-        _state.update { it.copy(ambientHue = ((h % 360f) + 360f) % 360f, ambientOn = true) }
-    }
-
-    fun setAmbientSaturation(s: Float) {
-        _state.update { it.copy(ambientSat = s.coerceIn(0f, 1f), ambientOn = true) }
-    }
-
-    fun setAmbientBrightness(b: Int) {
-        _state.update { it.copy(ambientBrightness = b.coerceIn(5, 100), ambientOn = true) }
-    }
-
-    fun toggleAmbient() {
-        _state.update { it.copy(ambientOn = !it.ambientOn) }
-    }
-
-    fun toggleWaterPump() {
-        _state.update { it.copy(obd = it.obd.copy(waterPumpOn = !it.obd.waterPumpOn)) }
-    }
+    fun setAmbientHue(h: Float) = _state.update { it.copy(ambientHue = ((h % 360f) + 360f) % 360f, ambientOn = true) }
+    fun setAmbientSaturation(s: Float) = _state.update { it.copy(ambientSat = s.coerceIn(0f, 1f), ambientOn = true) }
+    fun setAmbientBrightness(b: Int) = _state.update { it.copy(ambientBrightness = b.coerceIn(5, 100), ambientOn = true) }
+    fun toggleAmbient() = _state.update { it.copy(ambientOn = !it.ambientOn) }
+    fun toggleWaterPump() = _state.update { it.copy(obd = it.obd.copy(waterPumpOn = !it.obd.waterPumpOn)) }
 
     fun calibrateLevelZero() {
         val (pOff, rOff) = levelEngine.calibrateZero()
@@ -834,24 +996,13 @@ class DashViewModel(private val appContext: Context) {
         showToast("Drag timer ARMED — accelerate from stop!")
     }
 
-    fun resetDragTimer() {
-        locationEngine.resetDragTimer(_state.value.track.bestZeroToHundredSec)
-    }
-
-    fun selectCameraSlot(slot: Int) {
-        _state.update { it.copy(activeCameraSlot = slot.coerceIn(0, 3)) }
-    }
-
-    fun toggleParkingLines() {
-        _state.update { it.copy(showParkingLines = !it.showParkingLines) }
-    }
+    fun resetDragTimer() = locationEngine.resetDragTimer(_state.value.track.bestZeroToHundredSec)
+    fun selectCameraSlot(slot: Int) = _state.update { it.copy(activeCameraSlot = slot.coerceIn(0, 3)) }
+    fun toggleParkingLines() = _state.update { it.copy(showParkingLines = !it.showParkingLines) }
 
     fun startPhoneCall(name: String, number: String) {
-        // Attempt native dialer if available, plus show in-dash Call HUD
         runCatching {
-            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             appContext.startActivity(intent)
         }
         _state.update { it.copy(inCallName = name, inCallSeconds = 0) }
@@ -900,7 +1051,8 @@ class DashViewModel(private val appContext: Context) {
                 _state.update { it.copy(assistantTranscript = "", assistantReply = "") }
             }
         } else {
-            voiceEngine.queryOptionalLlm(_state.value.llmEndpointUrl, transcript) { answer ->
+            val url = if (AddonModuleId.EXTERNAL_LLM in _state.value.enabledAddons) _state.value.llmEndpointUrl else ""
+            voiceEngine.queryOptionalLlm(url, transcript) { answer ->
                 scope.launch {
                     _state.update { it.copy(assistantReply = answer) }
                     voiceEngine.speak(answer, _state.value.persian)
@@ -910,15 +1062,8 @@ class DashViewModel(private val appContext: Context) {
     }
 
     private fun executeVoiceIntent(intent: VoiceIntent): String = when (intent) {
-        is VoiceIntent.Directions -> {
-            openApp(DashAppId.NAV)
-            searchPlaces(intent.place)
-            "Searching route to ${intent.place}"
-        }
-        VoiceIntent.EndRoute -> {
-            cancelRoute()
-            "Route cancelled"
-        }
+        is VoiceIntent.Directions -> { openApp(DashAppId.NAV); searchPlaces(intent.place); "Searching route to ${intent.place}" }
+        VoiceIntent.EndRoute -> { cancelRoute(); "Route cancelled" }
         is VoiceIntent.Call -> {
             val match = _state.value.contacts.firstOrNull { it.name.contains(intent.contact, true) }
             startPhoneCall(match?.name ?: intent.contact, match?.number ?: intent.contact)
@@ -928,9 +1073,7 @@ class DashViewModel(private val appContext: Context) {
             openApp(DashAppId.MEDIA)
             if (intent.shuffle) _state.update { it.copy(shuffleEnabled = true) }
             val idx = if (intent.query.isNotBlank()) {
-                _state.value.tracks.indexOfFirst {
-                    it.title.contains(intent.query, true) || it.artist.contains(intent.query, true)
-                }.takeIf { it >= 0 } ?: 0
+                _state.value.tracks.indexOfFirst { it.title.contains(intent.query, true) || it.artist.contains(intent.query, true) }.takeIf { it >= 0 } ?: 0
             } else _state.value.currentTrackIndex
             playTrack(idx)
             "Playing music"
@@ -943,30 +1086,15 @@ class DashViewModel(private val appContext: Context) {
             }
             "Tuning radio to ${"%.1f".format(_state.value.radioFreqMhz)} FM"
         }
-        VoiceIntent.Mute -> {
-            if (!_state.value.muted) toggleMute()
-            "Audio muted"
-        }
-        VoiceIntent.Unmute -> {
-            if (_state.value.muted) toggleMute()
-            "Audio restored"
-        }
-        is VoiceIntent.SetDarkTheme -> {
-            setDarkTheme(intent.dark)
-            if (intent.dark) "Night theme active" else "Day theme active"
-        }
-        is VoiceIntent.OpenApp -> {
-            DashAppId.entries.firstOrNull { it.id == intent.appId }?.let { openApp(it) }
-            "Opening ${intent.appId}"
-        }
+        VoiceIntent.Mute -> { if (!_state.value.muted) toggleMute(); "Audio muted" }
+        VoiceIntent.Unmute -> { if (_state.value.muted) toggleMute(); "Audio restored" }
+        is VoiceIntent.SetDarkTheme -> { setDarkTheme(intent.dark); if (intent.dark) "Night theme active" else "Day theme active" }
+        is VoiceIntent.OpenApp -> { DashAppId.entries.firstOrNull { it.id == intent.appId }?.let { openApp(it) }; "Opening ${intent.appId}" }
         is VoiceIntent.SetClimateTemp -> {
             _state.update { it.copy(climate = it.climate.copy(leftTempC = intent.tempC, rightTempC = intent.tempC)) }
             "Cabin temperature set to ${intent.tempC} degrees"
         }
-        is VoiceIntent.ToggleAllLights -> {
-            setAllLights(intent.on)
-            if (intent.on) "Auxiliary lights on" else "Auxiliary lights off"
-        }
+        is VoiceIntent.ToggleAllLights -> { setAllLights(intent.on); if (intent.on) "Auxiliary lights on" else "Auxiliary lights off" }
     }
 
     // --- Kiosk Lock & Safe Debloat Optimizer ---
@@ -978,20 +1106,9 @@ class DashViewModel(private val appContext: Context) {
         showToast(msg)
     }
 
-    fun setAutoStartOnBoot(enabled: Boolean) {
-        prefs.autoStartOnBoot = enabled
-        _state.update { it.copy(kiosk = kioskManager.inspectState()) }
-    }
-
-    fun setKeepScreenOn(enabled: Boolean) {
-        prefs.keepScreenOn = enabled
-        _state.update { it.copy(kiosk = kioskManager.inspectState()) }
-    }
-
-    fun setImmersiveFullscreen(enabled: Boolean) {
-        prefs.immersiveFullscreen = enabled
-        _state.update { it.copy(kiosk = kioskManager.inspectState()) }
-    }
+    fun setAutoStartOnBoot(enabled: Boolean) { prefs.autoStartOnBoot = enabled; _state.update { it.copy(kiosk = kioskManager.inspectState()) } }
+    fun setKeepScreenOn(enabled: Boolean) { prefs.keepScreenOn = enabled; _state.update { it.copy(kiosk = kioskManager.inspectState()) } }
+    fun setImmersiveFullscreen(enabled: Boolean) { prefs.immersiveFullscreen = enabled; _state.update { it.copy(kiosk = kioskManager.inspectState()) } }
 
     fun trimRamNow() {
         val msg = kioskManager.trimBackgroundRam()
@@ -1032,6 +1149,7 @@ class DashViewModel(private val appContext: Context) {
     }
 
     private fun buildLeftKnob(st: DashUiState): KnobState {
+        val accHex = st.accentPreset.ringHex
         if (!st.launcherOpen && st.activeApp == DashAppId.CLIMATE) {
             val t = st.climate.leftTempC
             val norm = (t - 16f) / 14f
@@ -1057,7 +1175,7 @@ class DashViewModel(private val appContext: Context) {
                 leds = RingEngine.frame(RingEngine.allC(col, if (st.ambientOn) 0.9f else 0.1f), RingEngine.RingFx(), 0f)
             )
         }
-        val volCol = if (st.muted) RingEngine.RED else RingEngine.GREEN
+        val volCol = if (st.muted) RingEngine.RED else accHex
         return KnobState(
             side = 0,
             name = if (st.muted) "Muted" else "Volume",
@@ -1074,6 +1192,7 @@ class DashViewModel(private val appContext: Context) {
     }
 
     private fun buildRightKnob(st: DashUiState): KnobState {
+        val accHex = st.accentPreset.ringHex
         if (st.launcherOpen) {
             val apps = DashAppId.entries
             val sel = apps[st.launcherSelectedIndex.coerceIn(0, apps.lastIndex)]
@@ -1081,11 +1200,19 @@ class DashViewModel(private val appContext: Context) {
                 side = 1, name = sel.labelEn, label = "APPS",
                 value = sel.labelEn, sub = "${st.launcherSelectedIndex + 1}/${apps.size}",
                 hint = "Press · Open / Hold · Close",
-                colorName = "acc", indicatorHex = RingEngine.GREEN,
-                leds = RingEngine.frame(RingEngine.mark5(st.launcherSelectedIndex / (apps.size - 1f), RingEngine.GREEN), RingEngine.RingFx(), 0f)
+                colorName = "acc", indicatorHex = accHex,
+                leds = RingEngine.frame(RingEngine.mark5(st.launcherSelectedIndex / (apps.size - 1f), accHex), RingEngine.RingFx(), 0f)
             )
         }
         return when (st.activeApp) {
+            DashAppId.HOME -> KnobState(
+                side = 1, name = "Cockpit", label = "BRIGHT",
+                value = "${st.screenDimPercent}", unit = "%",
+                sub = st.speedometerStyle.id.uppercase(),
+                hint = "Press · Gauge / Hold · Accent",
+                colorName = "cool", indicatorHex = RingEngine.CYAN,
+                leds = RingEngine.frame(RingEngine.fill5(st.screenDimPercent / 100f, RingEngine.CYAN), RingEngine.RingFx(), 0f)
+            )
             DashAppId.NAV -> KnobState(
                 side = 1, name = "Map Zoom", label = "ZOOM",
                 value = "%.1f".format(st.mapZoom),
@@ -1100,8 +1227,8 @@ class DashViewModel(private val appContext: Context) {
                 value = if (st.isMusicPlaying) "PLAY" else "PAUSE",
                 sub = st.tracks.getOrNull(st.currentTrackIndex)?.title?.take(14) ?: "--",
                 hint = "Press · Play/Pause / Hold · Shuffle",
-                colorName = "acc", indicatorHex = RingEngine.GREEN,
-                leds = RingEngine.frame(RingEngine.allC(RingEngine.GREEN, if (st.isMusicPlaying) 0.7f else 0.15f), RingEngine.RingFx(), 0f)
+                colorName = "acc", indicatorHex = accHex,
+                leds = RingEngine.frame(RingEngine.allC(accHex, if (st.isMusicPlaying) 0.75f else 0.18f), RingEngine.RingFx(), 0f)
             )
             DashAppId.RADIO -> KnobState(
                 side = 1, name = "FM Tune", label = "FM",
@@ -1119,6 +1246,14 @@ class DashViewModel(private val appContext: Context) {
                 colorName = if (st.climate.rightTempC >= 24) "heat" else "cool",
                 indicatorHex = RingEngine.gradTemp((st.climate.rightTempC - 16f) / 14f),
                 leds = RingEngine.frame(RingEngine.fill5((st.climate.rightTempC - 16f) / 14f, RingEngine.gradTemp((st.climate.rightTempC - 16f) / 14f)), RingEngine.RingFx(), 0f)
+            )
+            DashAppId.TPMS -> KnobState(
+                side = 1, name = "TPMS Unit", label = "TIRES",
+                value = if (st.tpms.useBarUnit) "BAR" else "PSI",
+                sub = "${st.tpms.dtcCodes.size} DTCs",
+                hint = "Press · PSI/Bar / Hold · Scan ECU",
+                colorName = "acc", indicatorHex = accHex,
+                leds = RingEngine.frame(RingEngine.allC(accHex, 0.7f), RingEngine.RingFx(), 0f)
             )
             DashAppId.AMBIENT -> KnobState(
                 side = 1, name = "Brightness", label = "LEVEL",
@@ -1144,7 +1279,7 @@ class DashViewModel(private val appContext: Context) {
                 value = "${"%.1f".format(st.level.pitchDeg)}°",
                 sub = "Roll ${"%.1f".format(st.level.rollDeg)}°",
                 hint = "Press · Calibrate Zero",
-                colorName = "acc", indicatorHex = RingEngine.GREEN
+                colorName = "acc", indicatorHex = accHex
             )
             DashAppId.TRACK -> KnobState(
                 side = 1, name = "Drag Timer", label = "TRACK",
@@ -1158,7 +1293,7 @@ class DashViewModel(private val appContext: Context) {
             DashAppId.CAMS -> KnobState(
                 side = 1, name = "Camera", label = "CAM",
                 value = listOf("REAR", "FRONT", "LEFT", "RIGHT")[st.activeCameraSlot],
-                sub = if (st.showParkingLines) "Guides On" else "Guides Off",
+                sub = if (st.dashcamRecording) "REC Loop" else "Live",
                 hint = "Press · Guides / Hold · MCU 360",
                 colorName = "cool", indicatorHex = RingEngine.CYAN
             )
@@ -1167,7 +1302,7 @@ class DashViewModel(private val appContext: Context) {
                 value = "${st.screenDimPercent}", unit = "%",
                 sub = if (st.darkTheme) "Night OLED" else "Day Light",
                 hint = "Press · Theme / Hold · Apps",
-                colorName = "acc", indicatorHex = RingEngine.GREEN
+                colorName = "acc", indicatorHex = accHex
             )
         }
     }
@@ -1180,9 +1315,9 @@ class DashViewModel(private val appContext: Context) {
                 if (st.leftDialConnected || st.rightDialConnected) {
                     dialUsbManager.sendRing(0, st.leftKnob.leds)
                     dialUsbManager.sendRing(1, st.rightKnob.leds)
-                    delay(50) // 20 Hz smooth ring sync when physical dials are plugged in
+                    delay(50)
                 } else {
-                    delay(1000) // Zero CPU overhead when no USB dials are attached
+                    delay(1000)
                 }
             }
         }

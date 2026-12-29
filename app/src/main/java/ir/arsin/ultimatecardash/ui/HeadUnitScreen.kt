@@ -4,11 +4,11 @@ import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,12 +22,14 @@ import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
 import ir.arsin.ultimatecardash.core.LocalDashPalette
+import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.ui.apps.AircraftScopeApp
 import ir.arsin.ultimatecardash.ui.apps.AmbientApp
 import ir.arsin.ultimatecardash.ui.apps.AndroidAppDrawerApp
 import ir.arsin.ultimatecardash.ui.apps.CamerasApp
 import ir.arsin.ultimatecardash.ui.apps.ClimateApp
 import ir.arsin.ultimatecardash.ui.apps.EnergyObdApp
+import ir.arsin.ultimatecardash.ui.apps.HomeCockpitApp
 import ir.arsin.ultimatecardash.ui.apps.LevelingApp
 import ir.arsin.ultimatecardash.ui.apps.LightsApp
 import ir.arsin.ultimatecardash.ui.apps.MediaMusicApp
@@ -37,23 +39,28 @@ import ir.arsin.ultimatecardash.ui.apps.PicturesApp
 import ir.arsin.ultimatecardash.ui.apps.RadioApp
 import ir.arsin.ultimatecardash.ui.apps.SettingsAndOptimizerApp
 import ir.arsin.ultimatecardash.ui.apps.ShipsScopeApp
+import ir.arsin.ultimatecardash.ui.apps.TpmsAndHealthApp
 import ir.arsin.ultimatecardash.ui.apps.TrackDragApp
 import ir.arsin.ultimatecardash.ui.apps.TrailsApp
+import ir.arsin.ultimatecardash.ui.apps.TripComputerApp
 import ir.arsin.ultimatecardash.ui.apps.VideosApp
 import ir.arsin.ultimatecardash.ui.apps.WaterTanksApp
 import ir.arsin.ultimatecardash.ui.apps.WeatherApp
 import ir.arsin.ultimatecardash.ui.chrome.AssistantBannerOverlay
 import ir.arsin.ultimatecardash.ui.chrome.BottomBar
+import ir.arsin.ultimatecardash.ui.chrome.DashPill
 import ir.arsin.ultimatecardash.ui.chrome.KnobPanelPopup
 import ir.arsin.ultimatecardash.ui.chrome.LauncherGrid
+import ir.arsin.ultimatecardash.ui.chrome.OnScreenRotaryDial
 import ir.arsin.ultimatecardash.ui.chrome.SafetyNoticeOverlay
 import ir.arsin.ultimatecardash.ui.chrome.StatusBar
 import ir.arsin.ultimatecardash.ui.chrome.VolumeHudOverlay
 
 /**
- * Root automotive cockpit layout inspired directly by TrailCurrent Godwit's `HeadUnit.qml`:
+ * Root automotive cockpit layout for ArsinUltimateCarDash v1.1:
  * Full-bleed Map/Video behind translucent StatusBar (42dp) & BottomBar (74dp),
- * card-framed content for all other apps, pop-up Dual Rotary Knob panels, and zero-GPU dim layer.
+ * 23 integrated automotive apps, optional Always-Floating On-Screen Haptic Rotary Dials,
+ * speed/voltage alert banners, and zero-GPU night dimmer.
  */
 @Composable
 fun HeadUnitScreen(
@@ -62,7 +69,8 @@ fun HeadUnitScreen(
     activity: Activity
 ) {
     val p = LocalDashPalette.current
-    val fullBleed = !state.launcherOpen && (state.activeApp == DashAppId.NAV || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
+    val fullBleed = !state.launcherOpen &&
+        (state.activeApp == DashAppId.NAV || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
 
     Box(
         modifier = Modifier
@@ -85,6 +93,7 @@ fun HeadUnitScreen(
                 )
             } else {
                 when (state.activeApp) {
+                    DashAppId.HOME -> HomeCockpitApp(state, vm)
                     DashAppId.NAV -> NavMapApp(state, vm)
                     DashAppId.TRAILS -> TrailsApp(state, vm)
                     DashAppId.MEDIA -> MediaMusicApp(state, vm)
@@ -94,6 +103,8 @@ fun HeadUnitScreen(
                     DashAppId.WEATHER -> WeatherApp(state)
                     DashAppId.CLIMATE -> ClimateApp(state, vm)
                     DashAppId.PHONE -> PhoneApp(state, vm)
+                    DashAppId.TPMS -> TpmsAndHealthApp(state, vm)
+                    DashAppId.TRIP -> TripComputerApp(state, vm)
                     DashAppId.ENERGY -> EnergyObdApp(state, vm)
                     DashAppId.WATER -> WaterTanksApp(state, vm)
                     DashAppId.LEVEL -> LevelingApp(state, vm)
@@ -107,6 +118,35 @@ fun HeadUnitScreen(
                     DashAppId.SETTINGS -> SettingsAndOptimizerApp(state, vm, activity)
                 }
             }
+        }
+
+        // Optional Always-Floating On-Screen Haptic Rotary Dials over any non-fullscreen app
+        if (state.onScreenKnobsMode == OnScreenKnobsMode.ALWAYS_VISIBLE &&
+            !state.videoFullscreen &&
+            !state.launcherOpen
+        ) {
+            OnScreenRotaryDial(
+                knob = state.leftKnob,
+                hapticEnabled = state.smartRules.hapticOnScreenKnobs,
+                onTurn = { vm.actKnob(0, "turn", it) },
+                onPress = { vm.actKnob(0, "press") },
+                onHold = { vm.actKnob(0, "hold") },
+                size = 118.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 10.dp, bottom = 84.dp)
+            )
+            OnScreenRotaryDial(
+                knob = state.rightKnob,
+                hapticEnabled = state.smartRules.hapticOnScreenKnobs,
+                onTurn = { vm.actKnob(1, "turn", it) },
+                onPress = { vm.actKnob(1, "press") },
+                onHold = { vm.actKnob(1, "hold") },
+                size = 118.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 10.dp, bottom = 84.dp)
+            )
         }
 
         // Top StatusBar & Bottom Bar (hidden only during fullscreen video)
@@ -130,11 +170,12 @@ fun HeadUnitScreen(
             )
         }
 
-        // Left / Right Rotary Knob tactile popup panels
+        // Left / Right Rotary Knob tactile popup panels (when BottomBar knob hint is tapped)
         if (state.knobPanelSide == 0) {
             KnobPanelPopup(
                 knob = state.leftKnob,
                 physicalConnected = state.leftDialConnected,
+                hapticEnabled = state.smartRules.hapticOnScreenKnobs,
                 onTurn = { vm.actKnob(0, "turn", it) },
                 onPress = { vm.actKnob(0, "press") },
                 onHold = { vm.actKnob(0, "hold") },
@@ -147,6 +188,7 @@ fun HeadUnitScreen(
             KnobPanelPopup(
                 knob = state.rightKnob,
                 physicalConnected = state.rightDialConnected,
+                hapticEnabled = state.smartRules.hapticOnScreenKnobs,
                 onTurn = { vm.actKnob(1, "turn", it) },
                 onPress = { vm.actKnob(1, "press") },
                 onHold = { vm.actKnob(1, "hold") },
@@ -154,6 +196,24 @@ fun HeadUnitScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 12.dp, bottom = 84.dp)
+            )
+        }
+
+        // Critical Alert Banner (Low Battery Voltage or Speed Limit Exceeded)
+        val bannerAlert = when {
+            state.alertMessage.isNotBlank() -> state.alertMessage
+            state.speedWarningActive -> "SPEED LIMIT EXCEEDED (${state.smartRules.speedLimitAlertKmh} km/h)"
+            else -> ""
+        }
+        if (bannerAlert.isNotBlank()) {
+            DashPill(
+                text = bannerAlert,
+                backgroundColor = p.heat,
+                foregroundColor = p.onAlert,
+                icon = Icons.Rounded.Warning,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 48.dp)
             )
         }
 

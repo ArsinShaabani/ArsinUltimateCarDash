@@ -54,7 +54,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by vm.state.collectAsState()
-            ArsinDashTheme(dark = uiState.darkTheme, persian = uiState.persian) {
+            ArsinDashTheme(
+                dark = uiState.darkTheme,
+                accentPreset = uiState.accentPreset,
+                persian = uiState.persian
+            ) {
                 HeadUnitScreen(
                     state = uiState,
                     vm = vm,

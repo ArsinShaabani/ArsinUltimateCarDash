@@ -19,11 +19,13 @@ import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.TireRepair
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -54,6 +57,7 @@ import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.LocalDashPalette
 
 fun appIconFor(app: DashAppId): ImageVector = when (app) {
+    DashAppId.HOME -> Icons.Rounded.Dashboard
     DashAppId.NAV -> Icons.Rounded.Navigation
     DashAppId.TRAILS -> Icons.Rounded.Route
     DashAppId.MEDIA -> Icons.Rounded.MusicNote
@@ -63,6 +67,8 @@ fun appIconFor(app: DashAppId): ImageVector = when (app) {
     DashAppId.WEATHER -> Icons.Rounded.WbSunny
     DashAppId.CLIMATE -> Icons.Rounded.AcUnit
     DashAppId.PHONE -> Icons.Rounded.Call
+    DashAppId.TPMS -> Icons.Rounded.TireRepair
+    DashAppId.TRIP -> Icons.Rounded.LocalGasStation
     DashAppId.ENERGY -> Icons.Rounded.BatteryChargingFull
     DashAppId.WATER -> Icons.Rounded.WaterDrop
     DashAppId.LEVEL -> Icons.Rounded.Explore
