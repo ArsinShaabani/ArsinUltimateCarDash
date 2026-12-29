@@ -41,10 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.text.font.FontFamily
+import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
@@ -285,7 +287,6 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
 fun EnergyObdApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val obd = state.obd
-    val pairedDevices = remember(state.activeApp) { vm.obdEngine.listPairedObdDevices() }
     var showTerminal by remember { mutableStateOf(false) }
     var customCmd by remember { mutableStateOf("") }
 
@@ -300,6 +301,13 @@ fun EnergyObdApp(state: DashUiState, vm: DashViewModel) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DashActionButton(
+                    label = tr("Car Diag Pro", "دیاگ تخصصی"),
+                    icon = Icons.Rounded.Build,
+                    accent = true,
+                    height = 40.dp,
+                    onClick = { vm.openApp(DashAppId.DIAG) }
+                )
+                DashActionButton(
                     label = if (showTerminal) tr("Live Gauges", "نمای گیج‌ها") else tr("AT / CAN Sniffer", "ترمینال CAN"),
                     icon = Icons.Rounded.Terminal,
                     accent = showTerminal,
@@ -308,20 +316,6 @@ fun EnergyObdApp(state: DashUiState, vm: DashViewModel) {
                 )
                 if (obd.connected) {
                     DashActionButton(label = tr("Disconnect", "قطع اتصال"), danger = true, height = 40.dp, onClick = { vm.obdEngine.disconnect() })
-                } else {
-                    val first = pairedDevices.firstOrNull()
-                    DashActionButton(
-                        label = if (first != null) "Connect ${first.first}" else tr("Pair ELM327 v1.5", "جفت‌سازی ELM327"),
-                        accent = true,
-                        height = 40.dp,
-                        onClick = {
-                            if (first != null) {
-                                vm.connectObdWithCurrentProfile(first.second)
-                            } else {
-                                vm.showToast("Pair an ELM327 v1.5 (PIC18F25K80) adapter in Android Bluetooth settings first")
-                            }
-                        }
-                    )
                 }
             }
         }

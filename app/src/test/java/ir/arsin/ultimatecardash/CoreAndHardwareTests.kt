@@ -114,8 +114,11 @@ class CoreAndHardwareTests {
         assertEquals(DashAccentPreset.CYAN, DashAccentPreset.fromId("cyan"))
         assertEquals(OnScreenKnobsMode.ALWAYS_VISIBLE, OnScreenKnobsMode.fromId("always"))
         assertEquals(SpeedometerStyle.DUAL_SPORT, SpeedometerStyle.fromId("sport"))
-        // 25 total automotive apps including Cockpit Home, TPMS, Trip, Audio DSP EQ, and Night HUD
-        assertEquals(25, DashAppId.entries.size)
+        // 26 total automotive apps including Cockpit Home, Car Diag Pro, TPMS, Trip, Audio DSP EQ, and Night HUD
+        assertEquals(26, DashAppId.entries.size)
+        // 12 built-in vehicle profiles including 7 Peugeot 206 variants (TU5/TU3 Crouse, SP, ME17, ME7.4.4, J34P)
+        assertEquals(12, ObdVehicleProfile.entries.size)
+        assertEquals(7, ObdVehicleProfile.entries.count { it.brand == "Peugeot 206" })
     }
 
     @Test
@@ -126,23 +129,40 @@ class CoreAndHardwareTests {
         assertEquals(0.45f, CanObdCodec.parseElmO2Volts("41 14 5A 80")!!, 0.01f)
         assertEquals(13.95f, CanObdCodec.parseElmControlModuleVolts("41 42 36 7E")!!, 0.05f)
 
-        // Speed-Density TU5 (1.587L) cruising @ 2800 RPM, 55 kPa MAP, 30°C IAT -> ~5.5-8.5 L/h
+        // Speed-Density TU5 (1.587L) cruising @ 2800 RPM, 55 kPa MAP, 30°C IAT -> ~4.0-9.5 L/h
         val lh = CanObdCodec.estimateInstantFuelLh(
             rpm = 2800,
             mapKpa = 55,
             iatC = 30,
-            displacementLiters = ObdVehicleProfile.PEUGEOT_206_TU5_CAN.displacementLiters
+            displacementLiters = ObdVehicleProfile.PEUGEOT_206_TU5_CROUSE.displacementLiters
         )
         assertTrue(lh in 4.0f..9.5f)
         val l100 = CanObdCodec.estimateFuelLPer100Km(lh, speedKmh = 90)
         assertTrue(l100 in 4.5f..10.5f)
 
-        // Real Mode 03 DTC parser: "43 01 71 04 20" -> P0171 & P0420
-        val dtcs = CanObdCodec.parseElmDtcCodes("43 01 71 04 20 00 00 >")
+        // Real Mode 03 Confirmed & Mode 07 Pending DTC parsers + bilingual FA descriptions
+        val dtcs = CanObdCodec.parseElmDtcCodes("43 01 71 04 20 00 00 >", "43", "Confirmed")
         assertEquals(2, dtcs.size)
         assertEquals("P0171", dtcs[0].code)
+        assertTrue(dtcs[0].descriptionFa.isNotBlank())
         assertEquals("P0420", dtcs[1].code)
-        assertTrue(ObdVehicleProfile.PEUGEOT_206_TU5_CAN.initCommands.contains("ATSP6"))
-        assertTrue(ObdVehicleProfile.PEUGEOT_206_KWP_FAST.initCommands.contains("ATSP5"))
+        val pending = CanObdCodec.parseElmDtcCodes("47 01 03 00 >", "47", "Pending")
+        assertEquals(1, pending.size)
+        assertEquals("P0300", pending[0].code)
+
+        // Mode 01 PID 01 MIL & Readiness
+        val readiness = CanObdCodec.parseReadiness("41 01 82 07 65 00")
+        assertNotNull(readiness)
+        assertTrue(readiness!!.milOn)
+        assertEquals(2, readiness.dtcCountFromMil)
+
+        // Mode 01 PID 00 supported PIDs counter & Mode 09 02 VIN decoder
+        assertTrue(CanObdCodec.countSupportedPids("41 00 BE 3F A8 13", "00") > 12)
+        val vin = CanObdCodec.parseVin("49 02 01 56 46 33 32 41 4B 46 57 41 31 32 33 34 35 36 37 38")
+        assertEquals("VF32AKFWA12345678", vin)
+
+        assertTrue(ObdVehicleProfile.PEUGEOT_206_TU5_CROUSE.initCommands.contains("ATSP6"))
+        assertTrue(ObdVehicleProfile.PEUGEOT_206_TU5_ME744.initCommands.contains("ATSP5"))
+        assertTrue(ObdVehicleProfile.PEUGEOT_206_TU3_J34P.initCommands.contains("ATSP4"))
     }
 }

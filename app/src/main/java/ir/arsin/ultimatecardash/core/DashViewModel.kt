@@ -70,6 +70,12 @@ class DashViewModel(private val appContext: Context) {
             llmEndpointUrl = prefs.llmEndpointUrl,
             offlineTilesPath = prefs.offlineTilesPath,
             obd = VehicleObdState(profile = prefs.obdProfile),
+            diag = CarDiagState(
+                coolantAlertC = prefs.coolantAlertC,
+                customDisplacementL = prefs.customDisplacementL,
+                volumetricEfficiencyPct = prefs.volumetricEfficiencyPct,
+                speedCorrectionPct = prefs.speedCorrectionPct
+            ),
             dsp = AudioDspState(
                 enabled = prefs.dspEnabled,
                 bassBoostPct = prefs.dspBassPct,
@@ -163,7 +169,7 @@ class DashViewModel(private val appContext: Context) {
         onStateUpdate = { obd ->
             _state.update { st ->
                 val lowVoltAlert = st.smartRules.lowVoltageGuardEnabled && obd.batteryVolts in 6.0f..st.smartRules.lowVoltageThreshold
-                val hotEngineAlert = obd.coolantTempC >= 103
+                val hotEngineAlert = obd.coolantTempC >= st.diag.coolantAlertC
                 val alert = when {
                     hotEngineAlert -> "ENGINE OVERHEAT (${obd.coolantTempC}°C) — Pull over safely!"
                     lowVoltAlert -> "Low Car Battery (${"%.1f".format(obd.batteryVolts)}V) — Start engine!"
@@ -231,6 +237,7 @@ class DashViewModel(private val appContext: Context) {
         applyAutoNightIfEnabled()
         voiceEngine.initTts()
         dspEngine.attach(0)
+        obdEngine.setCalibration(prefs.customDisplacementL, prefs.volumetricEfficiencyPct, prefs.speedCorrectionPct)
         val initDsp = _state.value.dsp
         dspEngine.applyState(initDsp.enabled, initDsp.bandsDb, initDsp.bassBoostPct, initDsp.virtualizerPct)
         locationEngine.start()
@@ -517,14 +524,129 @@ class DashViewModel(private val appContext: Context) {
 
     fun setObdProfile(profile: ObdVehicleProfile) {
         prefs.obdProfile = profile
-        _state.update { it.copy(obd = it.obd.copy(profile = profile)) }
-        showToast("OBD Profile: ${profile.shortName}")
+        prefs.customDisplacementL = profile.displacementLiters
+        obdEngine.setCalibration(profile.displacementLiters, _state.value.diag.volumetricEfficiencyPct, _state.value.diag.speedCorrectionPct)
+        _state.update {
+            it.copy(
+                obd = it.obd.copy(profile = profile),
+                diag = it.diag.copy(customDisplacementL = profile.displacementLiters)
+            )
+        }
+        showToast("Car Profile: ${profile.shortName}")
     }
 
-    fun connectObdWithCurrentProfile(macAddress: String) {
-        obdEngine.connectBluetoothElm327(macAddress, _state.value.obd.profile) { msg ->
-            scope.launch { showToast(msg) }
+    fun scanObdBluetoothDevices() {
+        _state.update { it.copy(diag = it.diag.copy(bleScanning = true)) }
+        obdEngine.scanBluetoothObdDevices(
+            onDevicesUpdated = { list ->
+                scope.launch {
+                    _state.update { it.copy(diag = it.diag.copy(discoveredDevices = list)) }
+                }
+            },
+            onScanFinished = {
+                scope.launch {
+                    _state.update { it.copy(diag = it.diag.copy(bleScanning = false)) }
+                }
+            }
+        )
+    }
+
+    fun connectObdDevice(device: BtObdDeviceItem) {
+        obdEngine.connectAdapter(
+            deviceItem = device,
+            profile = _state.value.obd.profile,
+            onStatus = { msg -> scope.launch { showToast(msg) } },
+            onDiagMetadata = { proto, vin, pids ->
+                scope.launch {
+                    _state.update {
+                        it.copy(diag = it.diag.copy(activeProtocolDesc = proto, vin = vin, supportedPidsCount = pids))
+                    }
+                }
+            }
+        )
+    }
+
+    fun autoProbe206Ecu() {
+        _state.update { it.copy(diag = it.diag.copy(probingProtocol = true, lastProbeReport = "Testing CAN 500k -> KWP Fast -> KWP Slow...")) }
+        obdEngine.autoProbe206Protocols { report, protoDesc ->
+            scope.launch {
+                _state.update {
+                    it.copy(diag = it.diag.copy(probingProtocol = false, lastProbeReport = report, activeProtocolDesc = protoDesc))
+                }
+                showToast(report)
+            }
         }
+    }
+
+    fun runFullDiagScan() {
+        if (!_state.value.obd.connected) {
+            showToast("Demo Scan — connect your YMOBD B02-V for live ECU codes")
+            val demo = listOf(
+                DtcFaultCode("P0171", "System Too Lean (Bank 1)", "مخلوط سوخت رقیق (افت فشار پمپ بنزین یا نشتی هوا)", "WARN", "Confirmed"),
+                DtcFaultCode("P0420", "Catalyst System Efficiency Below Threshold", "افت راندمان کاتالیزور اگزوز", "WARN", "Pending")
+            )
+            _state.update {
+                it.copy(
+                    diag = it.diag.copy(
+                        confirmedDtcs = listOf(demo[0]),
+                        pendingDtcs = listOf(demo[1]),
+                        permanentDtcs = emptyList(),
+                        readiness = DiagReadinessState(milOn = true, dtcCountFromMil = 1, catalystReady = false),
+                        freezeFrame = FreezeFrameSnapshot("P0171", 2150, 62, 91, 44)
+                    ),
+                    tpms = it.tpms.copy(dtcCodes = demo)
+                )
+            }
+            return
+        }
+        showToast("Running Full ECU Diagnostic Scan (Modes 01/02/03/07/0A)...")
+        obdEngine.runFullDiagnosticScan { readiness, confirmed, pending, permanent, ff ->
+            scope.launch {
+                val combined = confirmed + pending + permanent
+                _state.update {
+                    it.copy(
+                        diag = it.diag.copy(
+                            readiness = readiness,
+                            confirmedDtcs = confirmed,
+                            pendingDtcs = pending,
+                            permanentDtcs = permanent,
+                            freezeFrame = ff
+                        ),
+                        tpms = it.tpms.copy(dtcCodes = combined)
+                    )
+                }
+                showToast(if (combined.isEmpty()) "ECU Clean · 0 Fault Codes ✓" else "Found ${combined.size} Fault Codes")
+            }
+        }
+    }
+
+    fun clearAllDiagDtcs() = clearDtcFaultCodes()
+
+    fun setCoolantAlertC(tempC: Int) {
+        val v = tempC.coerceIn(90, 112)
+        prefs.coolantAlertC = v
+        _state.update { it.copy(diag = it.diag.copy(coolantAlertC = v)) }
+    }
+
+    fun setCustomDisplacementL(liters: Float) {
+        val v = liters.coerceIn(0.8f, 6.0f)
+        prefs.customDisplacementL = v
+        obdEngine.setCalibration(v, _state.value.diag.volumetricEfficiencyPct, _state.value.diag.speedCorrectionPct)
+        _state.update { it.copy(diag = it.diag.copy(customDisplacementL = v)) }
+    }
+
+    fun setVolumetricEfficiencyPct(pct: Int) {
+        val v = pct.coerceIn(60, 100)
+        prefs.volumetricEfficiencyPct = v
+        obdEngine.setCalibration(_state.value.diag.customDisplacementL, v, _state.value.diag.speedCorrectionPct)
+        _state.update { it.copy(diag = it.diag.copy(volumetricEfficiencyPct = v)) }
+    }
+
+    fun setSpeedCorrectionPct(pct: Int) {
+        val v = pct.coerceIn(-15, 15)
+        prefs.speedCorrectionPct = v
+        obdEngine.setCalibration(_state.value.diag.customDisplacementL, _state.value.diag.volumetricEfficiencyPct, v)
+        _state.update { it.copy(diag = it.diag.copy(speedCorrectionPct = v)) }
     }
 
     fun sendObdTerminalCmd(cmd: String) = obdEngine.sendCustomTerminalCommand(cmd)
@@ -577,38 +699,41 @@ class DashViewModel(private val appContext: Context) {
         _state.update { it.copy(hud = it.hud.copy(colorIndex = (it.hud.colorIndex + 1) % 4)) }
     }
 
-    fun scanDtcFaultCodes() {
-        if (_state.value.obd.connected) {
-            showToast("Reading live Mode 03 DTCs from ECU...")
-            obdEngine.readStoredDtcs { codes ->
-                scope.launch {
-                    _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = codes)) }
-                    showToast(if (codes.isEmpty()) "ECU Clean · 0 Fault Codes (MIL OFF)" else "${codes.size} ECU Fault Codes found")
-                }
-            }
-            return
-        }
-        showToast("Demo DTC scan (Connect ELM327 for live Peugeot 206 ECU read)")
-        scope.launch {
-            delay(700)
-            val codes = listOf(
-                DtcFaultCode("P0171", "System Too Lean (Bank 1) — Demo Preview", "WARN"),
-                DtcFaultCode("P0420", "Catalyst System Efficiency Below Threshold — Demo Preview", "WARN")
-            )
-            _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = codes)) }
-        }
-    }
+    fun scanDtcFaultCodes() = runFullDiagScan()
 
     fun clearDtcFaultCodes() {
         if (_state.value.obd.connected) {
             obdEngine.clearStoredDtcs { ok ->
                 scope.launch {
-                    if (ok) _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = emptyList())) }
-                    showToast(if (ok) "Mode 04 sent · ECU Fault Codes cleared!" else "Clear failed — check ignition ON")
+                    if (ok) {
+                        _state.update {
+                            it.copy(
+                                tpms = it.tpms.copy(dtcCodes = emptyList()),
+                                diag = it.diag.copy(
+                                    confirmedDtcs = emptyList(),
+                                    pendingDtcs = emptyList(),
+                                    freezeFrame = null,
+                                    readiness = it.diag.readiness.copy(milOn = false, dtcCountFromMil = 0)
+                                )
+                            )
+                        }
+                    }
+                    showToast(if (ok) "Mode 04 Sent · All Fault Codes & Fuel Trims Cleared ✓" else "Clear failed — check Ignition ON")
                 }
             }
         } else {
-            _state.update { it.copy(tpms = it.tpms.copy(dtcCodes = emptyList())) }
+            _state.update {
+                it.copy(
+                    tpms = it.tpms.copy(dtcCodes = emptyList()),
+                    diag = it.diag.copy(
+                        confirmedDtcs = emptyList(),
+                        pendingDtcs = emptyList(),
+                        permanentDtcs = emptyList(),
+                        freezeFrame = null,
+                        readiness = DiagReadinessState()
+                    )
+                )
+            }
             showToast("OBD-II Fault Codes cleared")
         }
     }

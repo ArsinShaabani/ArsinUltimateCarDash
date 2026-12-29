@@ -12,6 +12,7 @@ enum class DashAppId(val id: String, val labelEn: String, val labelFa: String, v
     TPMS("tpms", "TPMS & Health", "لاستیک و سلامت"),
     TRIP("trip", "Trip & Fuel", "سفر و سوخت"),
     ENERGY("energy", "Energy & OBD", "انرژی و دیاگ"),
+    DIAG("diag", "Car Diag Pro", "دیاگ تخصصی", inDock = false),
     DSP("dsp", "Audio DSP EQ", "اکولایزر DSP"),
     HUD("hud", "Night HUD", "هداپ شیشه (HUD)"),
     TRACK("track", "Track 0-100", "تست شتاب"),
@@ -54,56 +55,195 @@ enum class SpeedometerStyle(val id: String, val labelEn: String, val labelFa: St
 }
 
 /**
- * Built-in OBD-II Vehicle & ECU Profiles — includes dedicated Iranian Peugeot 206 (EcoMux) init strings
- * and exact TU5 (1.587L) / TU3 (1.360L) displacement for Speed-Density fuel consumption.
+ * Built-in OBD-II Vehicle & ECU Profiles — comprehensive Iranian & French Peugeot 206 variants,
+ * IKCO/Saipa models, and Generic OBD-II with exact displacement & ELM327 AT init sequences.
  */
 enum class ObdVehicleProfile(
     val id: String,
+    val brand: String,
     val shortName: String,
     val labelFa: String,
+    val engineSpec: String,
+    val ecuHint: String,
     val displacementLiters: Float,
     val initCommands: List<String>
 ) {
-    PEUGEOT_206_TU5_CAN(
-        id = "206_tu5_can",
-        shortName = "206 Iranize TU5 · CAN",
-        labelFa = "۲۰۶ ایرانیزه TU5 (اکوماکس CAN)",
+    PEUGEOT_206_TU5_CROUSE(
+        id = "206_tu5_crouse",
+        brand = "Peugeot 206",
+        shortName = "206 T5/SD (TU5) · EcoMux Crouse",
+        labelFa = "پژو ۲۰۶ تیپ ۵ / SD (TU5) · اکوماکس کروز CAN",
+        engineSpec = "TU5 1.6L 16V",
+        ecuHint = "EasyU 2.5/2.6 · Crouse · SSAT (CAN 500k)",
         displacementLiters = 1.587f,
         initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATSH7E0", "ATAT1", "ATAL", "ATST32")
     ),
-    PEUGEOT_206_TU3_CAN(
-        id = "206_tu3_can",
-        shortName = "206 Iranize TU3 · CAN",
-        labelFa = "۲۰۶ ایرانیزه TU3 (اکوماکس CAN)",
-        displacementLiters = 1.360f,
-        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATSH7E0", "ATAT1", "ATAL", "ATST32")
+    PEUGEOT_206_TU5_SP(
+        id = "206_tu5_sp",
+        brand = "Peugeot 206",
+        shortName = "206 T5/SD (TU5) · Sazeh Pouyesh",
+        labelFa = "پژو ۲۰۶ تیپ ۵ / SD (TU5) · سازه‌پویش CAN",
+        engineSpec = "TU5 1.6L 16V",
+        ecuHint = "SP-MUX · MAW / West · Bosch (CAN 500k)",
+        displacementLiters = 1.587f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATAT1", "ATAL", "ATST32")
     ),
-    PEUGEOT_206_KWP_FAST(
-        id = "206_kwp_fast",
-        shortName = "206 ME7.4.4 / J34P · KWP",
-        labelFa = "۲۰۶ بوش ME7.4.4/5 (KWP2000)",
+    PEUGEOT_206_TU5_ME17(
+        id = "206_tu5_me17",
+        brand = "Peugeot 206",
+        shortName = "206 / 207i (TU5) · Bosch ME17/7.4.9",
+        labelFa = "پژو ۲۰۶ / ۲۰۷i (TU5) · بوش ME17 / ME7.4.9",
+        engineSpec = "TU5 / TU5P 1.6L",
+        ecuHint = "Bosch ME17.9.71 · ME7.4.9 (ISO 15765 CAN)",
+        displacementLiters = 1.587f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATSH7E0", "ATST32")
+    ),
+    PEUGEOT_206_TU5_ME744(
+        id = "206_tu5_me744",
+        brand = "Peugeot 206",
+        shortName = "206 T5/6 (TU5) · Bosch ME7.4.4/5",
+        labelFa = "پژو ۲۰۶ تیپ ۵ / ۶ (TU5) · بوش ME7.4.4/5 (KWP)",
+        engineSpec = "TU5 1.6L 16V",
+        ecuHint = "Bosch ME7.4.4 · ME7.4.5 (KWP2000 Fast)",
         displacementLiters = 1.587f,
         initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP5", "ATIIA13", "ATIB96", "ATST32")
     ),
-    PEUGEOT_206_KWP_SLOW(
-        id = "206_kwp_slow",
-        shortName = "206 Legacy K-Line · Slow",
-        labelFa = "۲۰۶ قدیمی خط K (Slow Init)",
+    PEUGEOT_206_TU3_CAN(
+        id = "206_tu3_can",
+        brand = "Peugeot 206",
+        shortName = "206 T2/3 (TU3) · EcoMux CAN",
+        labelFa = "پژو ۲۰۶ تیپ ۲ / ۳ (TU3) · ایرانیزه اکوماکس CAN",
+        engineSpec = "TU3 1.4L 8V",
+        ecuHint = "EasyU · SSAT · Crouse · SP (CAN 500k)",
         displacementLiters = 1.360f,
-        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP4", "ATSH8110F1", "ATIIA13")
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATSH7E0", "ATAT1", "ATAL", "ATST32")
+    ),
+    PEUGEOT_206_TU3_ME744(
+        id = "206_tu3_me744",
+        brand = "Peugeot 206",
+        shortName = "206 T2/3 (TU3) · Bosch ME7.4.4/5",
+        labelFa = "پژو ۲۰۶ تیپ ۲ / ۳ (TU3) · بوش ME7.4.4/5 (KWP)",
+        engineSpec = "TU3 1.4L 8V",
+        ecuHint = "Bosch ME7.4.4 · ME7.4.5 (KWP2000 Fast)",
+        displacementLiters = 1.360f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP5", "ATIIA13", "ATIB96", "ATST32")
+    ),
+    PEUGEOT_206_TU3_J34P(
+        id = "206_tu3_j34p",
+        brand = "Peugeot 206",
+        shortName = "206 T2 (TU3) · J34P / S2000 / LZNF",
+        labelFa = "پژو ۲۰۶ تیپ ۲ (TU3) · والئو J34P / ساژم S2000",
+        engineSpec = "TU3 1.4L 8V",
+        ecuHint = "Valeo J34P · Sagem S2000 · LZNF (KWP Slow)",
+        displacementLiters = 1.360f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP4", "ATSH8110F1", "ATIIA13", "ATST32")
+    ),
+    PEUGEOT_207I(
+        id = "peugeot_207i",
+        brand = "IKCO",
+        shortName = "Peugeot 207i (TU5 / TU5P) · CAN",
+        labelFa = "پژو ۲۰۷i (TU5 / TU5P) · شبکه CAN",
+        engineSpec = "TU5 / TU5P 1.6L",
+        ecuHint = "EcoMux Crouse · Bosch ME17 (CAN 500k)",
+        displacementLiters = 1.587f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATSH7E0", "ATAL", "ATST32")
+    ),
+    IKCO_PARS_DENA(
+        id = "ikco_pars_dena",
+        brand = "IKCO",
+        shortName = "Pars / Samand / Dena (EF7 / XU7)",
+        labelFa = "پارس / سمند / دنا (EF7 / XU7 / TU5)",
+        engineSpec = "1.6L - 1.8L",
+        ecuHint = "Bosch ME7.4.9 · EasyU · Siemens (Auto/CAN)",
+        displacementLiters = 1.645f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP0", "ATAL", "ATST32")
+    ),
+    SAIPA_M15(
+        id = "saipa_m15",
+        brand = "Saipa",
+        shortName = "Tiba / Quick / Saina / Shahin",
+        labelFa = "تیبا / کوییک / ساینا / شاهین (سایپا)",
+        engineSpec = "M15 1.5L",
+        ecuHint = "Sazeh Pouyesh · Siemens · Bosch (CAN/KWP)",
+        displacementLiters = 1.503f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP0", "ATAL", "ATST32")
+    ),
+    GENERIC_CAN_500(
+        id = "generic_can_500",
+        brand = "Universal",
+        shortName = "Universal Modern CAN (500k)",
+        labelFa = "خودروهای مدرن CAN 500k (عمومی)",
+        engineSpec = "1.6L - 2.0L",
+        ecuHint = "ISO 15765-4 CAN 11-bit 500 kbps",
+        displacementLiters = 1.800f,
+        initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP6", "ATAL")
     ),
     GENERIC_AUTO(
         id = "generic_auto",
-        shortName = "Generic OBD-II Auto",
-        labelFa = "عمومی خودکار (OBD-II Auto)",
+        brand = "Universal",
+        shortName = "Generic OBD-II Auto-Detect",
+        labelFa = "شناسایی خودکار (همه خودروها)",
+        engineSpec = "Any OBD-II",
+        ecuHint = "Automatic Protocol Search (ATSP0)",
         displacementLiters = 1.600f,
         initCommands = listOf("ATZ", "ATE0", "ATL0", "ATSP0")
     );
 
     companion object {
-        fun fromId(id: String): ObdVehicleProfile = entries.firstOrNull { it.id == id } ?: PEUGEOT_206_TU5_CAN
+        fun fromId(id: String): ObdVehicleProfile = entries.firstOrNull { it.id == id } ?: PEUGEOT_206_TU5_CROUSE
     }
 }
+
+enum class BtObdTransportType { BLE, CLASSIC_SPP }
+
+@Immutable
+data class BtObdDeviceItem(
+    val name: String,
+    val address: String,
+    val transport: BtObdTransportType,
+    val rssi: Int = 0,
+    val isRecommendedObd: Boolean = false
+)
+
+@Immutable
+data class DiagReadinessState(
+    val milOn: Boolean = false,
+    val dtcCountFromMil: Int = 0,
+    val misfireReady: Boolean = true,
+    val fuelSystemReady: Boolean = true,
+    val catalystReady: Boolean = true,
+    val o2SensorReady: Boolean = true
+)
+
+@Immutable
+data class FreezeFrameSnapshot(
+    val dtcTrigger: String = "--",
+    val rpm: Int = 0,
+    val speedKmh: Int = 0,
+    val coolantC: Int = 0,
+    val loadPct: Int = 0
+)
+
+@Immutable
+data class CarDiagState(
+    val bleScanning: Boolean = false,
+    val discoveredDevices: List<BtObdDeviceItem> = emptyList(),
+    val activeProtocolDesc: String = "Not Connected",
+    val vin: String = "--",
+    val calibrationId: String = "--",
+    val supportedPidsCount: Int = 0,
+    val confirmedDtcs: List<DtcFaultCode> = emptyList(),
+    val pendingDtcs: List<DtcFaultCode> = emptyList(),
+    val permanentDtcs: List<DtcFaultCode> = emptyList(),
+    val readiness: DiagReadinessState = DiagReadinessState(),
+    val freezeFrame: FreezeFrameSnapshot? = null,
+    val probingProtocol: Boolean = false,
+    val lastProbeReport: String = "",
+    val coolantAlertC: Int = 101,
+    val customDisplacementL: Float = 1.587f,
+    val volumetricEfficiencyPct: Int = 82,
+    val speedCorrectionPct: Int = 0
+)
 
 @Immutable
 data class AudioDspState(
@@ -221,7 +361,9 @@ data class TireReading(
 data class DtcFaultCode(
     val code: String,
     val description: String,
-    val severity: String // WARN | CRITICAL
+    val descriptionFa: String = "",
+    val severity: String = "WARN", // WARN | CRITICAL
+    val category: String = "Confirmed" // Confirmed (03) | Pending (07) | Permanent (0A)
 )
 
 @Immutable
@@ -385,7 +527,7 @@ data class VehicleObdState(
     val connected: Boolean = false,
     val transport: String = "Standby (GPS Active)",
     val adapterChipInfo: String = "Not Connected",
-    val profile: ObdVehicleProfile = ObdVehicleProfile.PEUGEOT_206_TU5_CAN,
+    val profile: ObdVehicleProfile = ObdVehicleProfile.PEUGEOT_206_TU5_CROUSE,
     val rpm: Int = 820,
     val speedKmh: Int = 0,
     val coolantTempC: Int = 88,
@@ -523,9 +665,10 @@ data class DashUiState(
     val rightKnob: KnobState = KnobState(1, "Cockpit", "GAUGE", "ARC", "", "Style", "Press · Gauge / Hold · Theme"),
     val gps: GpsState = GpsState(),
     val obd: VehicleObdState = VehicleObdState(),
+    val diag: CarDiagState = CarDiagState(),
     val obdTerminalLines: List<String> = listOf(
-        "Arsin OBD-II Terminal Ready · Select Peugeot 206 Iranize profile & connect ELM327 v1.5 (PIC18F25K80)",
-        "Quick Sniffer commands: ATI · ATSP6 · ATH1 · ATCAF0 · ATMA"
+        "Arsin Car Diag Pro Ready · Supports YMOBD B02-V (BLE 5.1) & Classic ELM327 SPP",
+        "Tip: For YMOBD B02-V, do NOT pair in Android Settings — tap 'Scan BLE / BT' right here!"
     ),
     val dsp: AudioDspState = AudioDspState(),
     val hud: HudMirrorState = HudMirrorState(),

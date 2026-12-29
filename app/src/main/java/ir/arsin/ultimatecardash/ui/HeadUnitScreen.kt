@@ -28,6 +28,7 @@ import ir.arsin.ultimatecardash.ui.apps.AmbientApp
 import ir.arsin.ultimatecardash.ui.apps.AndroidAppDrawerApp
 import ir.arsin.ultimatecardash.ui.apps.AudioDspApp
 import ir.arsin.ultimatecardash.ui.apps.CamerasApp
+import ir.arsin.ultimatecardash.ui.apps.CarDiagProApp
 import ir.arsin.ultimatecardash.ui.apps.ClimateApp
 import ir.arsin.ultimatecardash.ui.apps.EnergyObdApp
 import ir.arsin.ultimatecardash.ui.apps.HomeCockpitApp
@@ -109,6 +110,7 @@ fun HeadUnitScreen(
                     DashAppId.TPMS -> TpmsAndHealthApp(state, vm)
                     DashAppId.TRIP -> TripComputerApp(state, vm)
                     DashAppId.ENERGY -> EnergyObdApp(state, vm)
+                    DashAppId.DIAG -> CarDiagProApp(state, vm)
                     DashAppId.DSP -> AudioDspApp(state, vm)
                     DashAppId.HUD -> WindshieldHudApp(state, vm)
                     DashAppId.WATER -> WaterTanksApp(state, vm)

@@ -41,8 +41,24 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putString("vehicle_name", value).apply()
 
     var obdProfile: ObdVehicleProfile
-        get() = ObdVehicleProfile.fromId(prefs.getString("obd_profile", "206_tu5_can") ?: "206_tu5_can")
+        get() = ObdVehicleProfile.fromId(prefs.getString("obd_profile", "206_tu5_crouse") ?: "206_tu5_crouse")
         set(value) = prefs.edit().putString("obd_profile", value.id).apply()
+
+    var coolantAlertC: Int
+        get() = prefs.getInt("coolant_alert_c", 101)
+        set(value) = prefs.edit().putInt("coolant_alert_c", value).apply()
+
+    var customDisplacementL: Float
+        get() = prefs.getFloat("custom_disp_l", 1.587f)
+        set(value) = prefs.edit().putFloat("custom_disp_l", value).apply()
+
+    var volumetricEfficiencyPct: Int
+        get() = prefs.getInt("ve_pct", 82)
+        set(value) = prefs.edit().putInt("ve_pct", value).apply()
+
+    var speedCorrectionPct: Int
+        get() = prefs.getInt("speed_corr_pct", 0)
+        set(value) = prefs.edit().putInt("speed_corr_pct", value).apply()
 
     var dspEnabled: Boolean
         get() = prefs.getBoolean("dsp_enabled", true)
