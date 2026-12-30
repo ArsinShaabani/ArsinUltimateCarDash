@@ -5,15 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.FiberManualRecord
@@ -78,14 +75,14 @@ fun StatusBar(
         modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
-            .background(Color(0xFF0A0D11))
+            .background(if (p.dark) Color(0xFF0A0D11) else Color(0xFFFFFFFF))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
                 .align(Alignment.BottomCenter)
-                .background(Color.White.copy(alpha = 0.08f))
+                .background(if (p.dark) Color.White.copy(alpha = 0.08f) else p.line)
         )
         Box(
             modifier = Modifier
@@ -251,20 +248,16 @@ fun StatusBar(
                 style = tabularNumberStyle(14f, FontWeight.SemiBold, p.tx)
             )
 
-            // Voltage / SOC
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.BatteryChargingFull,
-                    contentDescription = null,
-                    tint = if (state.obd.batteryVolts < 11.8f) p.heat else p.acc,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(2.dp))
-                Text(
-                    text = "${"%.1f".format(state.obd.batteryVolts)}V",
-                    style = tabularNumberStyle(14f, FontWeight.Bold, p.tx)
-                )
+            // Voltage / SOC (emerald green readout matching flagship concept!)
+            val voltCol = when {
+                state.obd.batteryVolts < 11.8f -> p.heat
+                state.obd.batteryVolts < 12.2f -> p.warn
+                else -> p.acc
             }
+            Text(
+                text = "${"%.1f".format(state.obd.batteryVolts)}V",
+                style = tabularNumberStyle(14f, FontWeight.Bold, voltCol)
+            )
 
             Icon(
                 imageVector = Icons.Rounded.Bluetooth,

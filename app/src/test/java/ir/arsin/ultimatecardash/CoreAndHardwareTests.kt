@@ -20,6 +20,7 @@ import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
 import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
 import ir.arsin.ultimatecardash.hardware.SportTuningPhysics
 import ir.arsin.ultimatecardash.system.AppVersionComparator
+import ir.arsin.ultimatecardash.ui.chrome.computeBezelGemIntensities
 import ir.arsin.ultimatecardash.system.HeadUnitSafetyWhitelist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -290,5 +291,24 @@ class CoreAndHardwareTests {
         assertEquals("https://ex/v8.apk", AppVersionComparator.pickBestApkAsset(assets, arrayOf("arm64-v8a", "armeabi-v7a"))?.downloadUrl)
         assertEquals("https://ex/v7.apk", AppVersionComparator.pickBestApkAsset(assets, arrayOf("armeabi-v7a"))?.downloadUrl)
         assertEquals("https://ex/uni.apk", AppVersionComparator.pickBestApkAsset(assets, arrayOf("x86"))?.downloadUrl)
+    }
+
+    @Test
+    fun rotaryBezel24GemBarTracksProgressAccuratelyFromZeroToFullCircle() {
+        val zero = computeBezelGemIntensities(0.0f)
+        assertEquals(24, zero.size)
+        assertTrue(zero.all { it == 0f })
+
+        val quarter = computeBezelGemIntensities(0.25f)
+        assertEquals(6, quarter.count { it >= 0.99f })
+        assertEquals(18, quarter.count { it == 0f })
+
+        val mid55 = computeBezelGemIntensities(0.55f)
+        assertEquals(13, mid55.count { it >= 0.99f })
+        assertTrue(mid55[13] in 0.19f..0.21f)
+        assertEquals(10, mid55.count { it == 0f })
+
+        val full = computeBezelGemIntensities(1.0f)
+        assertTrue(full.all { it >= 0.99f })
     }
 }

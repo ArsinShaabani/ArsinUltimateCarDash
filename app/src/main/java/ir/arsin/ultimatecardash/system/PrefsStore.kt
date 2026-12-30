@@ -111,7 +111,7 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putInt("dsp_virt", value).apply()
 
     var autoNightByClock: Boolean
-        get() = prefs.getBoolean("auto_night_clock", true)
+        get() = prefs.getBoolean("auto_night_clock", false)
         set(value) = prefs.edit().putBoolean("auto_night_clock", value).apply()
 
     var speedSensitiveVolume: Boolean

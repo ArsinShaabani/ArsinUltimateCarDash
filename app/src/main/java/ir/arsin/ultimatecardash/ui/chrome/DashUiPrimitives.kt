@@ -142,32 +142,24 @@ fun DashCard(
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
     ) {
         if (topAccentBar != null) {
-            // Soft radial top bloom + crisp 3dp neon accent stripe across the top edge
+            // Crisp full-width top neon bar with ultra-clean minimal downward tint (matching flagship tiles!)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
+                    .height(14.dp)
                     .align(Alignment.TopCenter)
                     .background(
                         Brush.verticalGradient(
-                            listOf(topAccentBar.copy(alpha = 0.18f), Color.Transparent)
+                            listOf(topAccentBar.copy(alpha = 0.12f), Color.Transparent)
                         )
                     )
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(3.5.dp)
                     .align(Alignment.TopCenter)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                topAccentBar.copy(alpha = 0.45f),
-                                topAccentBar,
-                                topAccentBar.copy(alpha = 0.45f)
-                            )
-                        )
-                    )
+                    .background(topAccentBar)
             )
         }
         content()

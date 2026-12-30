@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,14 +65,14 @@ fun BottomBar(
         modifier = modifier
             .fillMaxWidth()
             .height(74.dp)
-            .background(Color(0xFF0A0D11))
+            .background(if (p.dark) Color(0xFF0A0D11) else Color(0xFFFFFFFF))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
                 .align(Alignment.TopCenter)
-                .background(Color.White.copy(alpha = 0.08f))
+                .background(if (p.dark) Color.White.copy(alpha = 0.08f) else p.line)
         )
         Row(
             modifier = Modifier
@@ -104,12 +105,19 @@ fun BottomBar(
         ) {
             for (app in dockApps) {
                 val active = !state.launcherOpen && state.activeApp == app
-                val bg by animateColorAsState(if (active) p.accSoft else Color.Transparent, label = "dockBg")
                 Box(
                     modifier = Modifier
-                        .size(width = 60.dp, height = 54.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(bg)
+                        .size(width = 62.dp, height = 56.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (active) {
+                                Modifier.background(
+                                    Brush.radialGradient(
+                                        listOf(p.acc.copy(alpha = 0.24f), Color.Transparent)
+                                    )
+                                )
+                            } else Modifier
+                        )
                         .clickable { onOpenApp(app) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -121,7 +129,7 @@ fun BottomBar(
                             modifier = Modifier.size(26.dp)
                         )
                         if (active) {
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(4.dp))
                             Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(p.acc))
                         }
                     }

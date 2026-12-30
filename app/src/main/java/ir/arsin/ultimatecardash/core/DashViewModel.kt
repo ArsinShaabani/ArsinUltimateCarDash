@@ -1164,7 +1164,7 @@ class DashViewModel(private val appContext: Context) {
         _state.update { it.copy(metricUnits = metric) }
     }
 
-    fun setScreenDimPercent(pct: Int) = _state.update { it.copy(screenDimPercent = pct.coerceIn(25, 100)) }
+    fun setScreenDimPercent(pct: Int) = _state.update { it.copy(screenDimPercent = pct.coerceIn(10, 100)) }
 
     fun setParkSafetyLock(enabled: Boolean) {
         prefs.parkSafetyLock = enabled
@@ -1239,7 +1239,7 @@ class DashViewModel(private val appContext: Context) {
             return
         }
         when (action) {
-            "turn" -> adjustVolume(delta * 4)
+            "turn" -> adjustVolume(delta * 5)
             "press" -> toggleMute()
             "hold" -> startVoiceAssistant()
         }
@@ -1262,7 +1262,7 @@ class DashViewModel(private val appContext: Context) {
 
         when (st.activeApp) {
             DashAppId.HOME -> when (action) {
-                "turn" -> setScreenDimPercent(st.screenDimPercent + delta * 10)
+                "turn" -> setScreenDimPercent(st.screenDimPercent + delta * 5)
                 "press" -> cycleSpeedometerStyle()
                 "hold" -> cycleAccentPreset()
             }
@@ -1841,7 +1841,7 @@ class DashViewModel(private val appContext: Context) {
         val accHex = st.accentPreset.ringHex
         if (!st.launcherOpen && st.activeApp == DashAppId.CLIMATE) {
             val t = st.climate.leftTempC
-            val norm = (t - 16f) / 14f
+            val norm = ((t - 16f) / 14f).coerceIn(0f, 1f)
             val col = RingEngine.gradTemp(norm)
             return KnobState(
                 side = 0, name = "Driver Temp", label = "DRIVER", value = "$t", unit = "°",
@@ -1849,34 +1849,39 @@ class DashViewModel(private val appContext: Context) {
                 hint = "Press · Mode / Hold · A/C",
                 colorName = if (t >= 24) "heat" else if (t <= 19) "cool" else "tx",
                 indicatorHex = col,
+                progress = norm,
                 scale = KnobScale.SPLIT, scaleSteps = 14, scalePos = t - 16,
                 leds = RingEngine.frame(RingEngine.fill5(norm, col), RingEngine.RingFx(), 0f)
             )
         }
         if (!st.launcherOpen && st.activeApp == DashAppId.AMBIENT) {
             val col = RingEngine.hsv(st.ambientHue, st.ambientSat)
+            val norm = if (st.ambientOn) (st.ambientHue / 360f).coerceIn(0f, 1f) else 0f
             return KnobState(
                 side = 0, name = "Cabin Hue", label = "COLOUR",
                 value = RingEngine.colourName(st.ambientHue, st.ambientSat),
                 sub = if (st.ambientOn) "${st.ambientHue.roundToInt()}°" else "Off",
                 hint = "Press · Toggle / Hold · White",
                 indicatorHex = col,
+                progress = norm,
                 leds = RingEngine.frame(RingEngine.allC(col, if (st.ambientOn) 0.9f else 0.1f), RingEngine.RingFx(), 0f)
             )
         }
         val volCol = if (st.muted) RingEngine.RED else accHex
+        val volNorm = if (st.muted) 0f else (st.volumeLevel / 100f).coerceIn(0f, 1f)
         return KnobState(
             side = 0,
             name = if (st.muted) "Muted" else "Volume",
             label = st.activeAudioSource.uppercase(),
             value = if (st.muted) "MUTE" else "${st.volumeLevel}",
             unit = if (st.muted) "" else "%",
-            sub = st.activeAudioSource,
+            sub = if (st.muted) (if (st.persian) "بی‌صدا" else "Muted") else (if (st.persian) "صدا" else "Volume"),
             hint = "Press · Mute / Hold · Voice",
             colorName = if (st.muted) "heat" else "acc",
             indicatorHex = volCol,
-            scale = KnobScale.RAMP, scaleSteps = 25, scalePos = st.volumeLevel / 4,
-            leds = RingEngine.frame(RingEngine.fill5(if (st.muted) 0f else st.volumeLevel / 100f, volCol), RingEngine.RingFx(), 0f)
+            progress = volNorm,
+            scale = KnobScale.RAMP, scaleSteps = 20, scalePos = (st.volumeLevel / 5).coerceIn(0, 20),
+            leds = RingEngine.frame(RingEngine.fill5(volNorm, volCol), RingEngine.RingFx(), 0f)
         )
     }
 
@@ -1885,81 +1890,117 @@ class DashViewModel(private val appContext: Context) {
         if (st.launcherOpen) {
             val apps = DashAppId.entries
             val sel = apps[st.launcherSelectedIndex.coerceIn(0, apps.lastIndex)]
+            val norm = ((st.launcherSelectedIndex + 1f) / apps.size.toFloat()).coerceIn(0f, 1f)
             return KnobState(
                 side = 1, name = sel.labelEn, label = "APPS",
                 value = sel.labelEn, sub = "${st.launcherSelectedIndex + 1}/${apps.size}",
                 hint = "Press · Open / Hold · Close",
                 colorName = "acc", indicatorHex = accHex,
+                progress = norm,
                 leds = RingEngine.frame(RingEngine.mark5(st.launcherSelectedIndex / (apps.size - 1f), accHex), RingEngine.RingFx(), 0f)
             )
         }
         return when (st.activeApp) {
-            DashAppId.HOME -> KnobState(
-                side = 1, name = "Cockpit", label = "BRIGHT",
-                value = "${st.screenDimPercent}", unit = "%",
-                sub = st.speedometerStyle.id.uppercase(),
-                hint = "Press · Gauge / Hold · Accent",
-                colorName = "cool", indicatorHex = RingEngine.CYAN,
-                leds = RingEngine.frame(RingEngine.fill5(st.screenDimPercent / 100f, RingEngine.CYAN), RingEngine.RingFx(), 0f)
-            )
-            DashAppId.NAV -> KnobState(
-                side = 1, name = "Map Zoom", label = "ZOOM",
-                value = "%.1f".format(st.mapZoom),
-                sub = if (st.mapHeadingUp) "Heading Up" else "North Up",
-                hint = "Press · Compass / Hold · 3D",
-                colorName = "cool", indicatorHex = RingEngine.CYAN,
-                scale = KnobScale.DOTS, scaleSteps = 10, scalePos = ((st.mapZoom - 4) / 1.5).roundToInt().coerceIn(0, 9),
-                leds = RingEngine.frame(RingEngine.fill5(((st.mapZoom - 3.0) / 16.0).toFloat(), RingEngine.CYAN), RingEngine.RingFx(), 0f)
-            )
-            DashAppId.MEDIA -> KnobState(
-                side = 1, name = "Track", label = "MEDIA",
-                value = if (st.isMusicPlaying) "PLAY" else "PAUSE",
-                sub = st.tracks.getOrNull(st.currentTrackIndex)?.title?.take(14) ?: "--",
-                hint = "Press · Play/Pause / Hold · Shuffle",
-                colorName = "acc", indicatorHex = accHex,
-                leds = RingEngine.frame(RingEngine.allC(accHex, if (st.isMusicPlaying) 0.75f else 0.18f), RingEngine.RingFx(), 0f)
-            )
-            DashAppId.RADIO -> KnobState(
-                side = 1, name = "FM Tune", label = "FM",
-                value = "%.1f".format(st.radioFreqMhz), unit = "MHz",
-                sub = st.radioStations.minByOrNull { abs(it.freqMhz - st.radioFreqMhz) }?.callSign ?: "Manual",
-                hint = "Press · Preset / Hold · MCU Radio",
-                colorName = "warn", indicatorHex = RingEngine.AMBER,
-                leds = RingEngine.frame(RingEngine.mark5((st.radioFreqMhz - 87.5f) / 20.5f, RingEngine.AMBER), RingEngine.RingFx(), 0f)
-            )
-            DashAppId.CLIMATE -> KnobState(
-                side = 1, name = "Pass Temp", label = "PASS",
-                value = "${st.climate.rightTempC}", unit = "°",
-                sub = "Fan ${listOf("Off", "Auto", "1", "2", "3", "4", "5", "Max")[st.climate.fanLevel]}",
-                hint = "Press · Fan / Hold · Sync",
-                colorName = if (st.climate.rightTempC >= 24) "heat" else "cool",
-                indicatorHex = RingEngine.gradTemp((st.climate.rightTempC - 16f) / 14f),
-                leds = RingEngine.frame(RingEngine.fill5((st.climate.rightTempC - 16f) / 14f, RingEngine.gradTemp((st.climate.rightTempC - 16f) / 14f)), RingEngine.RingFx(), 0f)
-            )
-            DashAppId.TPMS -> KnobState(
-                side = 1, name = "TPMS Unit", label = "TIRES",
-                value = if (st.tpms.useBarUnit) "BAR" else "PSI",
-                sub = "${st.tpms.dtcCodes.size} DTCs",
-                hint = "Press · PSI/Bar / Hold · Scan ECU",
-                colorName = "acc", indicatorHex = accHex,
-                leds = RingEngine.frame(RingEngine.allC(accHex, 0.7f), RingEngine.RingFx(), 0f)
-            )
-            DashAppId.AMBIENT -> KnobState(
-                side = 1, name = "Brightness", label = "LEVEL",
-                value = "${st.ambientBrightness}", unit = "%",
-                sub = if (st.ambientOn) "Ambient On" else "Off",
-                hint = "Press · Toggle / Hold · Reset",
-                indicatorHex = RingEngine.hsv(st.ambientHue, st.ambientSat),
-                leds = RingEngine.frame(RingEngine.fill5(st.ambientBrightness / 100f, RingEngine.hsv(st.ambientHue, st.ambientSat)), RingEngine.RingFx(), 0f)
-            )
+            DashAppId.HOME -> {
+                val norm = (st.screenDimPercent / 100f).coerceIn(0f, 1f)
+                KnobState(
+                    side = 1, name = "Cockpit", label = "BRIGHT",
+                    value = "${st.screenDimPercent}", unit = "%",
+                    sub = st.speedometerStyle.id.uppercase(),
+                    hint = "Press · Gauge / Hold · Accent",
+                    colorName = "cool", indicatorHex = RingEngine.CYAN,
+                    progress = norm,
+                    scale = KnobScale.RAMP, scaleSteps = 20, scalePos = (st.screenDimPercent / 5).coerceIn(0, 20),
+                    leds = RingEngine.frame(RingEngine.fill5(norm, RingEngine.CYAN), RingEngine.RingFx(), 0f)
+                )
+            }
+            DashAppId.NAV -> {
+                val norm = ((st.mapZoom - 3.0) / 16.0).toFloat().coerceIn(0f, 1f)
+                KnobState(
+                    side = 1, name = "Map Zoom", label = "ZOOM",
+                    value = "%.1f".format(st.mapZoom),
+                    sub = if (st.mapHeadingUp) "Heading Up" else "North Up",
+                    hint = "Press · Compass / Hold · 3D",
+                    colorName = "cool", indicatorHex = RingEngine.CYAN,
+                    progress = norm,
+                    scale = KnobScale.DOTS, scaleSteps = 10, scalePos = ((st.mapZoom - 4) / 1.5).roundToInt().coerceIn(0, 9),
+                    leds = RingEngine.frame(RingEngine.fill5(norm, RingEngine.CYAN), RingEngine.RingFx(), 0f)
+                )
+            }
+            DashAppId.MEDIA -> {
+                val norm = if (st.isMusicPlaying) {
+                    ((st.currentTrackIndex + 1f) / st.tracks.size.coerceAtLeast(1).toFloat()).coerceIn(0.15f, 1f)
+                } else 0f
+                KnobState(
+                    side = 1, name = "Track", label = "MEDIA",
+                    value = if (st.isMusicPlaying) "PLAY" else "PAUSE",
+                    sub = st.tracks.getOrNull(st.currentTrackIndex)?.title?.take(14) ?: "--",
+                    hint = "Press · Play/Pause / Hold · Shuffle",
+                    colorName = "acc", indicatorHex = accHex,
+                    progress = norm,
+                    leds = RingEngine.frame(RingEngine.allC(accHex, if (st.isMusicPlaying) 0.75f else 0.18f), RingEngine.RingFx(), 0f)
+                )
+            }
+            DashAppId.RADIO -> {
+                val norm = ((st.radioFreqMhz - 87.5f) / 20.5f).coerceIn(0f, 1f)
+                KnobState(
+                    side = 1, name = "FM Tune", label = "FM",
+                    value = "%.1f".format(st.radioFreqMhz), unit = "MHz",
+                    sub = st.radioStations.minByOrNull { abs(it.freqMhz - st.radioFreqMhz) }?.callSign ?: "Manual",
+                    hint = "Press · Preset / Hold · MCU Radio",
+                    colorName = "warn", indicatorHex = RingEngine.AMBER,
+                    progress = norm,
+                    leds = RingEngine.frame(RingEngine.mark5(norm, RingEngine.AMBER), RingEngine.RingFx(), 0f)
+                )
+            }
+            DashAppId.CLIMATE -> {
+                val norm = ((st.climate.rightTempC - 16f) / 14f).coerceIn(0f, 1f)
+                KnobState(
+                    side = 1, name = "Pass Temp", label = "PASS",
+                    value = "${st.climate.rightTempC}", unit = "°",
+                    sub = "Fan ${listOf("Off", "Auto", "1", "2", "3", "4", "5", "Max")[st.climate.fanLevel]}",
+                    hint = "Press · Fan / Hold · Sync",
+                    colorName = if (st.climate.rightTempC >= 24) "heat" else "cool",
+                    indicatorHex = RingEngine.gradTemp(norm),
+                    progress = norm,
+                    leds = RingEngine.frame(RingEngine.fill5(norm, RingEngine.gradTemp(norm)), RingEngine.RingFx(), 0f)
+                )
+            }
+            DashAppId.TPMS -> {
+                val avgPsi = st.tpms.tires.map { it.psi }.average().toFloat()
+                val norm = ((avgPsi - 22f) / 18f).coerceIn(0f, 1f)
+                KnobState(
+                    side = 1, name = "TPMS Unit", label = "TIRES",
+                    value = if (st.tpms.useBarUnit) "BAR" else "PSI",
+                    sub = "${st.tpms.dtcCodes.size} DTCs",
+                    hint = "Press · PSI/Bar / Hold · Scan ECU",
+                    colorName = "acc", indicatorHex = accHex,
+                    progress = norm,
+                    leds = RingEngine.frame(RingEngine.allC(accHex, 0.7f), RingEngine.RingFx(), 0f)
+                )
+            }
+            DashAppId.AMBIENT -> {
+                val norm = if (st.ambientOn) (st.ambientBrightness / 100f).coerceIn(0f, 1f) else 0f
+                KnobState(
+                    side = 1, name = "Brightness", label = "LEVEL",
+                    value = "${st.ambientBrightness}", unit = "%",
+                    sub = if (st.ambientOn) "Ambient On" else "Off",
+                    hint = "Press · Toggle / Hold · Reset",
+                    indicatorHex = RingEngine.hsv(st.ambientHue, st.ambientSat),
+                    progress = norm,
+                    leds = RingEngine.frame(RingEngine.fill5(norm, RingEngine.hsv(st.ambientHue, st.ambientSat)), RingEngine.RingFx(), 0f)
+                )
+            }
             DashAppId.LIGHTS -> {
                 val ch = st.auxLights.getOrNull(selectedLightChannel) ?: st.auxLights.first()
+                val norm = if (ch.on) (ch.brightness / 100f).coerceIn(0f, 1f) else 0f
                 KnobState(
                     side = 1, name = ch.nameEn, label = "LIGHTS",
                     value = if (ch.on) "ON" else "OFF", sub = "${ch.brightness}%",
                     hint = "Press · Toggle / Hold · All Off",
                     colorName = if (ch.on) "warn" else "tx",
                     indicatorHex = if (ch.on) RingEngine.AMBER else RingEngine.NEU,
+                    progress = norm,
                     leds = RingEngine.frame(RingEngine.allC(RingEngine.AMBER, if (ch.on) 0.9f else 0.1f), RingEngine.RingFx(), 0f)
                 )
             }
@@ -1968,7 +2009,8 @@ class DashViewModel(private val appContext: Context) {
                 value = "${"%.1f".format(st.level.pitchDeg)}°",
                 sub = "Roll ${"%.1f".format(st.level.rollDeg)}°",
                 hint = "Press · Calibrate Zero",
-                colorName = "acc", indicatorHex = accHex
+                colorName = "acc", indicatorHex = accHex,
+                progress = ((abs(st.level.pitchDeg) + abs(st.level.rollDeg)) / 45f).coerceIn(0.05f, 1f)
             )
             DashAppId.TRACK -> KnobState(
                 side = 1, name = "Drag Timer", label = "TRACK",
@@ -1977,22 +2019,28 @@ class DashViewModel(private val appContext: Context) {
                 sub = "0-100 km/h",
                 hint = "Press · Arm / Hold · Reset",
                 colorName = if (st.track.armed || st.track.running) "heat" else "acc",
-                indicatorHex = if (st.track.armed) RingEngine.AMBER else RingEngine.RED
+                indicatorHex = if (st.track.armed) RingEngine.AMBER else RingEngine.RED,
+                progress = if (st.track.running) (st.obd.speedKmh / 100f).coerceIn(0.05f, 1f) else if (st.track.armed) 0.5f else 0f
             )
             DashAppId.CAMS -> KnobState(
                 side = 1, name = "Camera", label = "CAM",
                 value = listOf("REAR", "FRONT", "LEFT", "RIGHT")[st.activeCameraSlot],
                 sub = if (st.dashcamRecording) "REC Loop" else "Live",
                 hint = "Press · Guides / Hold · MCU 360",
-                colorName = "cool", indicatorHex = RingEngine.CYAN
+                colorName = "cool", indicatorHex = RingEngine.CYAN,
+                progress = (st.activeCameraSlot + 1) / 4f
             )
-            else -> KnobState(
-                side = 1, name = "Display", label = "SCREEN",
-                value = "${st.screenDimPercent}", unit = "%",
-                sub = if (st.darkTheme) "Night OLED" else "Day Light",
-                hint = "Press · Theme / Hold · Apps",
-                colorName = "acc", indicatorHex = accHex
-            )
+            else -> {
+                val norm = (st.screenDimPercent / 100f).coerceIn(0f, 1f)
+                KnobState(
+                    side = 1, name = "Display", label = "SCREEN",
+                    value = "${st.screenDimPercent}", unit = "%",
+                    sub = if (st.darkTheme) "Night OLED" else "Day Light",
+                    hint = "Press · Theme / Hold · Apps",
+                    colorName = "acc", indicatorHex = accHex,
+                    progress = norm
+                )
+            }
         }
     }
 

@@ -103,7 +103,7 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.width(220.dp)
+                    modifier = Modifier.width(228.dp)
                 ) {
                     OnScreenRotaryDial(
                         knob = state.leftKnob,
@@ -111,11 +111,11 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                         onTurn = { vm.actKnob(0, "turn", it) },
                         onPress = { vm.actKnob(0, "press") },
                         onHold = { vm.actKnob(0, "hold") },
-                        size = 216.dp
+                        size = 224.dp
                     )
                     DashPill(
-                        text = if (state.assistantWakeActive) "Hey Arsin" else tr("Voice", "آرسین صوتی"),
-                        backgroundColor = Color(0xFF0E1812),
+                        text = if (state.assistantListening) "Listening..." else tr("Voice", "آرسین صوتی"),
+                        backgroundColor = Color(0xFF0E1A12),
                         foregroundColor = if (state.assistantListening) p.cool else p.acc,
                         borderColor = (if (state.assistantListening) p.cool else p.acc).copy(alpha = 0.42f),
                         icon = Icons.Rounded.Mic,
@@ -389,7 +389,7 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.width(220.dp)
+                    modifier = Modifier.width(228.dp)
                 ) {
                     OnScreenRotaryDial(
                         knob = state.rightKnob,
@@ -397,11 +397,11 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                         onTurn = { vm.actKnob(1, "turn", it) },
                         onPress = { vm.actKnob(1, "press") },
                         onHold = { vm.actKnob(1, "hold") },
-                        size = 216.dp
+                        size = 224.dp
                     )
                     DashPill(
                         text = state.accentPreset.labelEn.substringAfter(" "),
-                        backgroundColor = Color(0xFF0E1812),
+                        backgroundColor = Color(0xFF0E1A12),
                         foregroundColor = p.acc,
                         borderColor = p.acc.copy(alpha = 0.42f),
                         icon = Icons.Rounded.FiberManualRecord,
@@ -424,9 +424,8 @@ private fun SpeedometerClusterCard(
     val rawKmh = if (state.obd.connected) state.obd.speedKmh.toFloat() else state.gps.speedKmh
     val shownSpd = if (state.metricUnits) rawKmh.roundToInt() else (rawKmh * 0.621371f).roundToInt()
     val unitLabel = if (state.metricUnits) "km/h" else "mph"
-    // Ensure a sleek minimum idle visual arc so the cluster glows gracefully even parked at 0 km/h
-    val speedFrac = (rawKmh / 220f).coerceIn(0.14f, 1f)
-    val rpmFrac = (state.obd.rpm / state.sport.redlineRpm.toFloat()).coerceIn(0.18f, 1f)
+    val speedFrac = (rawKmh / 220f).coerceIn(0f, 1f)
+    val rpmFrac = (state.obd.rpm / state.sport.redlineRpm.toFloat()).coerceIn(0f, 1f)
     val primaryCol = if (state.speedWarningActive) p.heat else p.acc
 
     DashCard(
@@ -451,28 +450,46 @@ private fun SpeedometerClusterCard(
                 )
             }
 
-            // Tight, Bold Dual-Arc Neon Bloom Speedometer Cluster
+            // Sleek Precision Dual-Arc Neon Speedometer + Graduated Digital Binnacle
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(236.dp)) {
+                Canvas(modifier = Modifier.size(244.dp)) {
                     val c = Offset(size.width / 2f, size.height / 2f)
+                    val radius = size.minDimension / 2f
                     val strokeW = when (state.speedometerStyle) {
-                        SpeedometerStyle.MODERN_ARC -> 13f
-                        SpeedometerStyle.DUAL_SPORT -> 11f
-                        SpeedometerStyle.MINIMAL_DIGITAL -> 7f
+                        SpeedometerStyle.MODERN_ARC -> radius * 0.088f
+                        SpeedometerStyle.DUAL_SPORT -> radius * 0.078f
+                        SpeedometerStyle.MINIMAL_DIGITAL -> radius * 0.055f
                     }
-                    val inset = 12f
-                    val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                    val inset = radius * 0.11f
+                    val outerArcR = radius - inset
+                    val arcSize = Size(outerArcR * 2f, outerArcR * 2f)
 
                     // Subtle central glow vignette
                     drawCircle(
-                        brush = Brush.radialGradient(listOf(primaryCol.copy(alpha = 0.08f), Color.Transparent), c, size.minDimension * 0.45f),
-                        radius = size.minDimension * 0.45f,
+                        brush = Brush.radialGradient(listOf(primaryCol.copy(alpha = 0.07f), Color.Transparent), c, radius * 0.85f),
+                        radius = radius * 0.85f,
                         center = c
                     )
 
+                    // Precision graduated tick ring around the 260° speedometer track
+                    for (t in 0..22) {
+                        val deg = 140f + (260f * t / 22f)
+                        val rad = deg * PI / 180.0
+                        val isMajor = t % 2 == 0
+                        val r1 = outerArcR + strokeW * 0.72f
+                        val r2 = outerArcR + strokeW * (if (isMajor) 1.15f else 0.96f)
+                        drawLine(
+                            color = if (isMajor) Color(0xFF394352) else Color(0xFF232A35),
+                            start = Offset(c.x + (r1 * cos(rad)).toFloat(), c.y + (r1 * sin(rad)).toFloat()),
+                            end = Offset(c.x + (r2 * cos(rad)).toFloat(), c.y + (r2 * sin(rad)).toFloat()),
+                            strokeWidth = if (isMajor) 1.8f else 1.1f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+
                     // Outer Speed Track
                     drawArc(
-                        color = Color(0xFF1A2029),
+                        color = if (p.dark) Color(0xFF1A2029) else Color(0xFFDCE3EC),
                         startAngle = 140f,
                         sweepAngle = 260f,
                         useCenter = false,
@@ -480,59 +497,71 @@ private fun SpeedometerClusterCard(
                         size = arcSize,
                         style = Stroke(width = strokeW, cap = StrokeCap.Round)
                     )
+
+                    val speedSweep = if (speedFrac > 0.005f) 260f * speedFrac else 4f
                     // Outer Speed Wide Neon Bloom
                     drawArc(
                         color = primaryCol.copy(alpha = 0.20f),
                         startAngle = 140f,
-                        sweepAngle = 260f * speedFrac,
+                        sweepAngle = speedSweep,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
-                        style = Stroke(width = strokeW + 16f, cap = StrokeCap.Round)
+                        style = Stroke(width = strokeW * 2.1f, cap = StrokeCap.Round)
                     )
                     // Outer Speed Core Sweep
                     drawArc(
                         brush = Brush.linearGradient(listOf(primaryCol, p.cool)),
                         startAngle = 140f,
-                        sweepAngle = 260f * speedFrac,
+                        sweepAngle = speedSweep,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
                         style = Stroke(width = strokeW, cap = StrokeCap.Round)
                     )
 
+                    // Glowing tip beacon at current speed mark
+                    val tipRad = (140f + speedSweep) * PI / 180.0
+                    val tipPt = Offset(c.x + (outerArcR * cos(tipRad)).toFloat(), c.y + (outerArcR * sin(tipRad)).toFloat())
+                    drawCircle(Color.White.copy(alpha = 0.85f), radius = strokeW * 0.28f, center = tipPt)
+
                     // Inner Glowing Cyan RPM Tachometer Arc
                     if (state.speedometerStyle != SpeedometerStyle.MINIMAL_DIGITAL) {
-                        val rInset = inset + 22f
-                        val rSize = Size(size.width - rInset * 2, size.height - rInset * 2)
+                        val rInset = inset + strokeW * 1.95f
+                        val innerArcR = radius - rInset
+                        val rSize = Size(innerArcR * 2f, innerArcR * 2f)
+                        val rpmW = radius * 0.056f
                         val rpmCol = if (rpmFrac > 0.85f) p.heat else p.cool
                         drawArc(
-                            color = Color(0xFF161C24),
+                            color = if (p.dark) Color(0xFF161C24) else Color(0xFFE3E9F0),
                             startAngle = 148f,
                             sweepAngle = 244f,
                             useCenter = false,
                             topLeft = Offset(rInset, rInset),
                             size = rSize,
-                            style = Stroke(width = 8f, cap = StrokeCap.Round)
+                            style = Stroke(width = rpmW, cap = StrokeCap.Round)
                         )
-                        drawArc(
-                            color = rpmCol.copy(alpha = 0.24f),
-                            startAngle = 148f,
-                            sweepAngle = 244f * rpmFrac,
-                            useCenter = false,
-                            topLeft = Offset(rInset, rInset),
-                            size = rSize,
-                            style = Stroke(width = 16f, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = rpmCol,
-                            startAngle = 148f,
-                            sweepAngle = 244f * rpmFrac,
-                            useCenter = false,
-                            topLeft = Offset(rInset, rInset),
-                            size = rSize,
-                            style = Stroke(width = 8f, cap = StrokeCap.Round)
-                        )
+                        if (rpmFrac > 0.01f) {
+                            val rpmSweep = (244f * rpmFrac).coerceAtLeast(8f)
+                            drawArc(
+                                color = rpmCol.copy(alpha = 0.22f),
+                                startAngle = 148f,
+                                sweepAngle = rpmSweep,
+                                useCenter = false,
+                                topLeft = Offset(rInset, rInset),
+                                size = rSize,
+                                style = Stroke(width = rpmW * 2.1f, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = rpmCol,
+                                startAngle = 148f,
+                                sweepAngle = rpmSweep,
+                                useCenter = false,
+                                topLeft = Offset(rInset, rInset),
+                                size = rSize,
+                                style = Stroke(width = rpmW, cap = StrokeCap.Round)
+                            )
+                        }
                     }
                 }
 
@@ -599,12 +628,18 @@ private fun GlassSquareIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = LocalDashPalette.current
     val shape = RoundedCornerShape(14.dp)
+    val bgBrush = if (p.dark) {
+        Brush.verticalGradient(listOf(Color(0xFF181D24), Color(0xFF0E1217)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEDF1F5)))
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF181D24), Color(0xFF0E1217))))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+            .background(bgBrush)
+            .border(1.dp, if (p.dark) Color.White.copy(alpha = 0.12f) else p.line, shape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {

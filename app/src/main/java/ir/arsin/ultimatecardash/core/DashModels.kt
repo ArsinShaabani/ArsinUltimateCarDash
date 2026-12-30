@@ -559,6 +559,7 @@ data class KnobState(
     val hint: String = "",
     val colorName: String = "tx",
     val indicatorHex: Int = RingEngine.GREEN,
+    val progress: Float = 0.55f, // 0f..1f exact normalized level driving the 24 circular bezel LED gems & OLED arc
     val scale: KnobScale = KnobScale.NONE,
     val scaleSteps: Int = 0,
     val scalePos: Int = 0,

@@ -1,5 +1,8 @@
 package ir.arsin.ultimatecardash.ui.chrome
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,7 +12,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -44,21 +50,41 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.arsin.ultimatecardash.core.KnobState
 import ir.arsin.ultimatecardash.core.LocalDashPalette
-import ir.arsin.ultimatecardash.core.RingEngine
 import ir.arsin.ultimatecardash.core.tabularNumberStyle
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** Number of precision LED jewel gems encircling the full 360° metallic bezel. */
+const val ROTARY_BEZEL_GEM_COUNT = 24
+
 /**
- * Pixel-Faithful Luxury CNC-Machined Rotary Dial (Waveshare Knob 1.8" / Godwit Flagship Concept):
- * - Wide anodized brushed-gunmetal outer bezel with 24 bold CNC-milled radial grooves & metallic specular rim
- * - 6 jewel-like LED indicators embedded cleanly INSIDE the center of the metallic bezel (zero overlap with inner glass!)
- * - Recessed black shadow groove separating the outer metal bezel from the deep matte OLED circular screen
- * - Inset multi-layer luminous neon progress ring sweeping clockwise from 12 o'clock with soft radial bloom
- * - Oversized ultra-crisp pure-white tabular numeral readout in the OLED center!
+ * Pure, unit-tested circular LED gem activation curve.
+ * Maps normalized progress [0f..1f] clockwise around all [gemCount] bezel jewels
+ * starting at 12 o'clock (-90°):
+ * - 0.00f -> all 24 gems off (0f)
+ * - 0.55f -> 13 gems fully lit (1f), 14th gem smoothly faded (0.20f), remaining 10 gems off
+ * - 1.00f -> all 24 gems fully lit (1f) around the entire 360° bezel
+ */
+fun computeBezelGemIntensities(
+    progress: Float,
+    gemCount: Int = ROTARY_BEZEL_GEM_COUNT
+): List<Float> {
+    val clamped = progress.coerceIn(0f, 1f)
+    val litExact = clamped * gemCount
+    return List(gemCount) { idx ->
+        (litExact - idx).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * Precision Luxury CNC-Machined Rotary Dial (Waveshare Knob 1.8" / Godwit Flagship Concept):
+ * - 100% radius-proportional Canvas geometry (identical crisp jewel proportions across 160/240/320 dpi head units)
+ * - Satin anodized dark-titanium brushed outer bezel with 24 fine CNC micro-flutes & chamfered metallic specular lip
+ * - Full 360° circular ring of 24 recessed crystal LED jewel gems acting as a live rotary progress bar:
+ *   turning the dial up/down smoothly illuminates or extinguishes gems clockwise around the entire circumference!
+ * - Recessed sapphire-black OLED center screen with a synchronized slim luminous neon ring & crisp tabular readout
  */
 @Composable
 fun OnScreenRotaryDial(
@@ -67,7 +93,7 @@ fun OnScreenRotaryDial(
     onTurn: (Int) -> Unit,
     onPress: () -> Unit,
     onHold: () -> Unit,
-    size: Dp = 214.dp,
+    size: Dp = 224.dp,
     modifier: Modifier = Modifier
 ) {
     val p = LocalDashPalette.current
@@ -76,13 +102,12 @@ fun OnScreenRotaryDial(
     var lastAngleDeg by remember { mutableFloatStateOf(Float.NaN) }
     var accumDeg by remember { mutableFloatStateOf(0f) }
 
-    // Determine normalized fill fraction cleanly (supports volume %, brightness %, temp, etc.)
-    val numericPct = knob.value.toFloatOrNull()
-    val fillFrac = when {
-        knob.unit == "%" && numericPct != null -> (numericPct / 100f).coerceIn(0.06f, 1f)
-        knob.scaleSteps > 0 -> (knob.scalePos.toFloat() / knob.scaleSteps.toFloat()).coerceIn(0.08f, 1f)
-        else -> 0.72f
-    }
+    val targetProgress = knob.progress.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "rotaryDialProgress"
+    )
     val largeDial = size >= 180.dp
 
     Box(
@@ -120,7 +145,8 @@ fun OnScreenRotaryDial(
                             if (diff > 180f) diff -= 360f
                             if (diff < -180f) diff += 360f
                             accumDeg += diff
-                            val stepDeg = 20f
+                            // 15° detent matches 24 bezel gems around 360° (1 detent = 1 gem step!)
+                            val stepDeg = 15f
                             while (accumDeg >= stepDeg) {
                                 accumDeg -= stepDeg
                                 if (hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -140,180 +166,340 @@ fun OnScreenRotaryDial(
     ) {
         Canvas(modifier = Modifier.size(size)) {
             val c = Offset(this.size.width / 2f, this.size.height / 2f)
-            val outerR = this.size.minDimension / 2f - 3f
-            val bezelThickness = outerR * 0.21f
-            val glassR = outerR - bezelThickness
+            val outerR = this.size.minDimension / 2f * 0.96f
+            val bezelW = outerR * 0.225f
+            val glassR = outerR - bezelW
+            val ledR = outerR - bezelW * 0.50f
 
-            // 1. Subtle soft colored outer ambient glow on pure OLED black
+            // 1. Subtle atmospheric aura on pure OLED black (scales gently with level)
+            val auraAlpha = 0.03f + 0.11f * animatedProgress
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(indicatorColor.copy(alpha = 0.14f), Color.Transparent),
+                    colors = listOf(indicatorColor.copy(alpha = auraAlpha), Color.Transparent),
                     center = c,
-                    radius = outerR + 10f
+                    radius = outerR * 1.12f
                 ),
-                radius = outerR + 10f,
+                radius = outerR * 1.12f,
                 center = c
             )
 
-            // 2. Thick CNC-machined gunmetal anodized aluminum outer bezel
+            // 2. Machined Satin Anodized Titanium / Gunmetal Outer Bezel
             drawCircle(
                 brush = Brush.linearGradient(
                     colors = if (p.dark) {
-                        listOf(Color(0xFF47505E), Color(0xFF282E37), Color(0xFF191E25), Color(0xFF2D343F))
+                        listOf(
+                            Color(0xFF3E4653),
+                            Color(0xFF2B323D),
+                            Color(0xFF1C2129),
+                            Color(0xFF282F39)
+                        )
                     } else {
                         listOf(Color(0xFFF0F3F7), Color(0xFFC5CED9))
                     },
-                    start = Offset(c.x - outerR * 0.7f, c.y - outerR),
-                    end = Offset(c.x + outerR * 0.7f, c.y + outerR)
+                    start = Offset(c.x - outerR * 0.65f, c.y - outerR),
+                    end = Offset(c.x + outerR * 0.65f, c.y + outerR)
                 ),
                 radius = outerR,
                 center = c
             )
 
-            // Crisp machined chamfered outer steel lip highlight
-            drawCircle(
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.55f))
-                ),
-                radius = outerR - 0.8f,
-                center = c,
-                style = Stroke(width = 2.0f)
-            )
-
-            // 3. 24 Bold CNC radial knurled perimeter grooves (pure metallic texture around bezel!)
-            for (i in 0 until 24) {
-                val deg = i * 15f
-                val rad = deg * PI / 180.0
-                val p1 = Offset(c.x + ((outerR - 1.5f) * cos(rad)).toFloat(), c.y + ((outerR - 1.5f) * sin(rad)).toFloat())
-                val p2 = Offset(c.x + ((glassR + 3.5f) * cos(rad)).toFloat(), c.y + ((glassR + 3.5f) * sin(rad)).toFloat())
-                // Dark engraved groove + thin metallic catch-light beside it
-                drawLine(Color(0xFF0A0D11).copy(alpha = 0.72f), p1, p2, strokeWidth = 2.4f)
-                val radLight = (deg + 1.4f) * PI / 180.0
-                val l1 = Offset(c.x + ((outerR - 2.5f) * cos(radLight)).toFloat(), c.y + ((outerR - 2.5f) * sin(radLight)).toFloat())
-                val l2 = Offset(c.x + ((glassR + 4.5f) * cos(radLight)).toFloat(), c.y + ((glassR + 4.5f) * sin(radLight)).toFloat())
-                drawLine(Color.White.copy(alpha = 0.11f), l1, l2, strokeWidth = 1.0f)
+            // Subtle conical brushed-metal anisotropic sheen across the bezel ring
+            if (p.dark) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.05f),
+                            Color.Black.copy(alpha = 0.06f),
+                            Color.White.copy(alpha = 0.04f),
+                            Color.Black.copy(alpha = 0.07f),
+                            Color.White.copy(alpha = 0.05f)
+                        ),
+                        center = c
+                    ),
+                    radius = outerR,
+                    center = c
+                )
             }
 
-            // 4. 6 Jewel-like LED dots embedded cleanly in the CENTER of the upper metallic bezel (exact concept match!)
-            val ledR = outerR - bezelThickness * 0.48f
-            val ledAnglesDeg = floatArrayOf(-18f, 0f, 18f, 36f, 54f, 72f)
-            val litLeds = (fillFrac * 6f).roundToInt().coerceIn(1, 6)
-            for (k in 0 until 6) {
-                val isLit = k < litLeds
-                val rad = (ledAnglesDeg[k] - 90f) * PI / 180.0
-                val pt = Offset(c.x + (ledR * cos(rad)).toFloat(), c.y + (ledR * sin(rad)).toFloat())
-                // Recessed dark metallic socket around each LED
-                drawCircle(color = Color(0xFF0B0E13), radius = if (largeDial) 5.5f else 4.2f, center = pt)
-                if (isLit) {
-                    drawCircle(color = indicatorColor.copy(alpha = 0.38f), radius = if (largeDial) 9.5f else 7.2f, center = pt)
-                    drawCircle(color = indicatorColor, radius = if (largeDial) 3.8f else 3.0f, center = pt)
-                    drawCircle(color = Color.White.copy(alpha = 0.85f), radius = if (largeDial) 1.5f else 1.2f, center = pt)
+            // Crisp thin chamfered outer steel edge highlight
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.34f),
+                        Color.White.copy(alpha = 0.06f),
+                        Color.Black.copy(alpha = 0.62f)
+                    )
+                ),
+                radius = outerR - outerR * 0.008f,
+                center = c,
+                style = Stroke(width = (outerR * 0.015f).coerceAtLeast(1.2f))
+            )
+
+            // 3. 24 Subtle CNC-Milled Radial Micro-Flutes offset by +7.5° so every jewel gem sits centered in its facet!
+            val fluteStroke = (outerR * 0.012f).coerceAtLeast(1.0f)
+            val fluteLightStroke = (outerR * 0.006f).coerceAtLeast(0.6f)
+            val fluteDarkColor = if (p.dark) Color(0xFF090C11).copy(alpha = 0.44f) else Color(0xFF8E99A8).copy(alpha = 0.42f)
+            val fluteLightColor = if (p.dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.55f)
+            for (i in 0 until ROTARY_BEZEL_GEM_COUNT) {
+                val deg = -90f + i * (360f / ROTARY_BEZEL_GEM_COUNT) + (180f / ROTARY_BEZEL_GEM_COUNT)
+                val rad = deg * PI / 180.0
+                val rOut = outerR - outerR * 0.022f
+                val rIn = glassR + outerR * 0.028f
+                val p1 = Offset(c.x + (rOut * cos(rad)).toFloat(), c.y + (rOut * sin(rad)).toFloat())
+                val p2 = Offset(c.x + (rIn * cos(rad)).toFloat(), c.y + (rIn * sin(rad)).toFloat())
+                drawLine(fluteDarkColor, p1, p2, strokeWidth = fluteStroke)
+
+                val radLight = (deg + 1.1f) * PI / 180.0
+                val l1 = Offset(c.x + ((rOut - 1f) * cos(radLight)).toFloat(), c.y + ((rOut - 1f) * sin(radLight)).toFloat())
+                val l2 = Offset(c.x + ((rIn + 1f) * cos(radLight)).toFloat(), c.y + ((rIn + 1f) * sin(radLight)).toFloat())
+                drawLine(fluteLightColor, l1, l2, strokeWidth = fluteLightStroke)
+            }
+
+            // Subtle ambient colored light spill cast onto the metal bezel along the illuminated jewel arc
+            if (animatedProgress > 0.01f) {
+                val ledArcTopLeft = Offset(c.x - ledR, c.y - ledR)
+                val ledArcSize = Size(ledR * 2f, ledR * 2f)
+                val spillAlpha = if (p.dark) 0.12f else 0.10f
+                if (animatedProgress >= 0.995f) {
+                    drawCircle(
+                        color = indicatorColor.copy(alpha = spillAlpha),
+                        radius = ledR,
+                        center = c,
+                        style = Stroke(width = bezelW * 0.60f)
+                    )
                 } else {
-                    drawCircle(color = Color(0xFF39424F), radius = if (largeDial) 2.8f else 2.2f, center = pt)
+                    drawArc(
+                        color = indicatorColor.copy(alpha = spillAlpha),
+                        startAngle = -90f,
+                        sweepAngle = 360f * animatedProgress,
+                        useCenter = false,
+                        topLeft = ledArcTopLeft,
+                        size = ledArcSize,
+                        style = Stroke(width = bezelW * 0.60f, cap = StrokeCap.Round)
+                    )
                 }
             }
 
-            // 5. Recessed inner metallic shadow trough separating bezel from OLED screen
-            drawCircle(color = Color(0xFF020305), radius = glassR + 2.5f, center = c)
+            // 4. FULL 360° RING OF 24 PRECISION JEWEL LED GEMS (Live Rotary Level Bar!)
+            // Lights up clockwise from 12 o'clock (-90°) proportional to animatedProgress [0%..100%]
+            val gemIntensities = computeBezelGemIntensities(animatedProgress, ROTARY_BEZEL_GEM_COUNT)
+            val seatR = outerR * 0.036f
+            val gemR = outerR * 0.029f
+            val brightCoreColor = lerp(indicatorColor, Color.White, 0.42f)
+
+            for (k in 0 until ROTARY_BEZEL_GEM_COUNT) {
+                val intensity = gemIntensities[k]
+                val deg = -90f + k * (360f / ROTARY_BEZEL_GEM_COUNT)
+                val rad = deg * PI / 180.0
+                val pt = Offset(
+                    c.x + (ledR * cos(rad)).toFloat(),
+                    c.y + (ledR * sin(rad)).toFloat()
+                )
+
+                // Subtle micro-recessed bezel socket (refined shadow, never a harsh black hole)
+                drawCircle(
+                    color = if (p.dark) Color(0xFF0C1016).copy(alpha = 0.55f) else Color(0xFF9AA5B4).copy(alpha = 0.45f),
+                    radius = seatR,
+                    center = pt
+                )
+                // Smoked unlit crystal jewel (cleanly indicates the full 360° ring of 24 LED positions!)
+                drawCircle(
+                    color = if (p.dark) Color(0xFF2B3441) else Color(0xFFCBD4E0),
+                    radius = gemR,
+                    center = pt
+                )
+
+                // Illuminated volumetric glowing crystal jewel state (no hollow donut artifact!)
+                if (intensity > 0.02f) {
+                    val bloomR = outerR * (0.072f + 0.026f * intensity)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                indicatorColor.copy(alpha = 0.68f * intensity),
+                                indicatorColor.copy(alpha = 0.22f * intensity),
+                                Color.Transparent
+                            ),
+                            center = pt,
+                            radius = bloomR
+                        ),
+                        radius = bloomR,
+                        center = pt
+                    )
+                    // Volumetric luminous gemstone orb (bright jewel center blending seamlessly to vibrant neon rim)
+                    val litR = gemR * (1.02f + 0.14f * intensity)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                brightCoreColor.copy(alpha = 0.45f + 0.55f * intensity),
+                                indicatorColor.copy(alpha = 0.35f + 0.65f * intensity),
+                                indicatorColor.copy(alpha = 0.15f * intensity)
+                            ),
+                            center = Offset(pt.x - litR * 0.16f, pt.y - litR * 0.16f),
+                            radius = litR * 1.15f
+                        ),
+                        radius = litR,
+                        center = pt
+                    )
+                }
+            }
+
+            // 5. Deep Recessed Inner Bezel Well separating metal ring from OLED sapphire screen
             drawCircle(
-                brush = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.White.copy(alpha = 0.14f))),
-                radius = glassR + 1.5f,
+                color = if (p.dark) Color(0xFF030406) else Color(0xFFB5BFC9),
+                radius = glassR + outerR * 0.018f,
+                center = c
+            )
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    if (p.dark) {
+                        listOf(Color.Black.copy(alpha = 0.88f), Color.White.copy(alpha = 0.16f))
+                    } else {
+                        listOf(Color.Black.copy(alpha = 0.22f), Color.White.copy(alpha = 0.70f))
+                    }
+                ),
+                radius = glassR + outerR * 0.008f,
                 center = c,
-                style = Stroke(width = 2.5f)
+                style = Stroke(width = (outerR * 0.018f).coerceAtLeast(1.4f))
             )
 
-            // 6. Deep pure-black OLED center glass with delicate top glass sheen
+            // 6. Pure-Black Recessed OLED Glass Center
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = if (p.dark) listOf(Color(0xFF10141A), Color(0xFF050709), Color(0xFF020304)) else listOf(Color.White, Color(0xFFEDF1F5)),
-                    center = Offset(c.x, c.y - glassR * 0.32f),
-                    radius = glassR * 1.3f
+                    colors = if (p.dark) {
+                        listOf(Color(0xFF0E1218), Color(0xFF050709), Color(0xFF010203))
+                    } else {
+                        listOf(Color.White, Color(0xFFEDF1F5))
+                    },
+                    center = Offset(c.x, c.y - glassR * 0.30f),
+                    radius = glassR * 1.28f
                 ),
-                radius = glassR - 1f,
+                radius = glassR - outerR * 0.006f,
                 center = c
             )
 
-            // 7. Sleek Luminous Neon Progress Ring cleanly inset INSIDE the OLED glass!
-            val arcR = glassR - (if (largeDial) 16f else 12f)
+            // 7. Sleek Synchronized Inner OLED Luminous Progress Ring (sweeps 0°..360° in exact lockstep with bezel gems!)
+            val arcR = glassR * 0.835f
             val arcTopLeft = Offset(c.x - arcR, c.y - arcR)
             val arcSize = Size(arcR * 2f, arcR * 2f)
-            val coreW = if (largeDial) 8.5f else 6.0f
+            val coreW = (outerR * 0.056f).coerceAtLeast(4.2f)
 
-            // Subtle dark track ring
+            // Recessed unlit OLED circular track
             drawCircle(
-                color = Color(0xFF191F27),
+                color = if (p.dark) Color(0xFF171D26) else Color(0xFFDCE3EC),
                 radius = arcR,
                 center = c,
-                style = Stroke(width = coreW)
+                style = Stroke(width = coreW * 0.90f)
             )
 
-            val sweepDeg = if (fillFrac >= 0.99f) 360f else (355f * fillFrac)
-            val startDeg = -90f // Starts sharply at 12 o'clock clockwise, matching the flagship concept!
+            if (animatedProgress > 0.005f) {
+                val sweepDeg = 360f * animatedProgress
+                val startDeg = -90f // 12 o'clock clockwise
 
-            // Outer soft neon bloom
-            drawArc(
-                color = indicatorColor.copy(alpha = 0.16f),
-                startAngle = startDeg,
-                sweepAngle = sweepDeg,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = coreW + 14f, cap = StrokeCap.Round)
-            )
-            // Mid glow halo
-            drawArc(
-                color = indicatorColor.copy(alpha = 0.38f),
-                startAngle = startDeg,
-                sweepAngle = sweepDeg,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = coreW + 6f, cap = StrokeCap.Round)
-            )
-            // Crisp neon core stroke
-            drawArc(
-                color = indicatorColor,
-                startAngle = startDeg,
-                sweepAngle = sweepDeg,
-                useCenter = false,
-                topLeft = arcTopLeft,
-                size = arcSize,
-                style = Stroke(width = coreW, cap = StrokeCap.Round)
-            )
+                if (animatedProgress >= 0.995f) {
+                    // Seamless full 360° closed ring at 100%
+                    drawCircle(
+                        color = indicatorColor.copy(alpha = 0.14f),
+                        radius = arcR,
+                        center = c,
+                        style = Stroke(width = coreW * 2.4f)
+                    )
+                    drawCircle(
+                        color = indicatorColor.copy(alpha = 0.30f),
+                        radius = arcR,
+                        center = c,
+                        style = Stroke(width = coreW * 1.50f)
+                    )
+                    drawCircle(
+                        color = indicatorColor,
+                        radius = arcR,
+                        center = c,
+                        style = Stroke(width = coreW)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.24f),
+                        radius = arcR,
+                        center = c,
+                        style = Stroke(width = coreW * 0.28f)
+                    )
+                } else {
+                    // Outer soft neon bloom
+                    drawArc(
+                        color = indicatorColor.copy(alpha = 0.14f),
+                        startAngle = startDeg,
+                        sweepAngle = sweepDeg,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = coreW * 2.4f, cap = StrokeCap.Round)
+                    )
+                    // Mid neon glow halo
+                    drawArc(
+                        color = indicatorColor.copy(alpha = 0.30f),
+                        startAngle = startDeg,
+                        sweepAngle = sweepDeg,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = coreW * 1.50f, cap = StrokeCap.Round)
+                    )
+                    // Razor-crisp neon lightguide core
+                    drawArc(
+                        color = indicatorColor,
+                        startAngle = startDeg,
+                        sweepAngle = sweepDeg,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = coreW, cap = StrokeCap.Round)
+                    )
+                    // Subtle inner filament sheen
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.26f),
+                        startAngle = startDeg,
+                        sweepAngle = sweepDeg,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = coreW * 0.28f, cap = StrokeCap.Round)
+                    )
+                }
+            }
         }
 
         // Ultra-Crisp OLED Center Typography
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 28.dp)
+            modifier = Modifier.padding(horizontal = 30.dp)
         ) {
             Text(
                 text = knob.label,
-                color = p.tx2,
+                color = Color(0xFF939EAE),
                 fontSize = if (largeDial) 11.sp else 9.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.4.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.6.sp,
                 maxLines = 1
             )
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = "${knob.value}${knob.unit}",
                 style = tabularNumberStyle(
                     sizeSp = when {
                         knob.value.length > 4 -> if (largeDial) 20f else 15f
-                        largeDial -> 36f
+                        largeDial -> 35f
                         else -> 24f
                     },
-                    weight = FontWeight.ExtraBold,
+                    weight = FontWeight.Bold,
                     color = p.tx
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(1.dp))
             Text(
                 text = knob.sub,
                 color = indicatorColor,
                 fontSize = if (largeDial) 13.sp else 10.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -341,7 +527,7 @@ fun KnobPanelPopup(
     val holdLabel = parts.getOrNull(1)?.removePrefix("Hold · ").orEmpty()
 
     DashCard(
-        modifier = modifier.width(356.dp),
+        modifier = modifier.width(362.dp),
         radius = 24.dp,
         topAccentBar = Color(0xFF000000L or knob.indicatorHex.toLong())
     ) {
@@ -393,7 +579,7 @@ fun KnobPanelPopup(
                     onTurn = onTurn,
                     onPress = onPress,
                     onHold = onHold,
-                    size = 164.dp
+                    size = 172.dp
                 )
 
                 Box(
