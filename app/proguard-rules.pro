@@ -5,9 +5,9 @@
 -keep public class ir.arsin.ultimatecardash.system.CarDeviceAdminReceiver { *; }
 -keep public class ir.arsin.ultimatecardash.system.BootLaunchReceiver { *; }
 
-# MapLibre Native Android
--keep class org.maplibre.android.** { *; }
--dontwarn org.maplibre.android.**
+# OSMDroid Native Map Engine
+-keep class org.osmdroid.** { *; }
+-dontwarn org.osmdroid.**
 
 # Media3 / ExoPlayer
 -dontwarn androidx.media3.**

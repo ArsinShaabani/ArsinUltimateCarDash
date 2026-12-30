@@ -112,9 +112,9 @@ fun HeadUnitScreen(
                     DashAppId.TRAILS -> TrailsApp(state, vm)
                     DashAppId.MEDIA -> MediaMusicApp(state, vm)
                     DashAppId.RADIO -> RadioApp(state, vm)
-                    DashAppId.AIRCRAFT -> AircraftScopeApp(state)
+                    DashAppId.AIRCRAFT -> AircraftScopeApp(state, vm)
                     DashAppId.SHIPS -> ShipsScopeApp(state)
-                    DashAppId.WEATHER -> WeatherApp(state)
+                    DashAppId.WEATHER -> WeatherApp(state, vm)
                     DashAppId.CLIMATE -> ClimateApp(state, vm)
                     DashAppId.PHONE -> PhoneApp(state, vm)
                     DashAppId.TPMS -> TpmsAndHealthApp(state, vm)
@@ -249,11 +249,13 @@ fun HeadUnitScreen(
             )
         }
 
-        // Voice Assistant Banner ("Hey Arsin")
-        if (state.assistantListening || state.assistantTranscript.isNotBlank() || state.assistantReply.isNotBlank()) {
+        // Voice Assistant Banner ("Hey Arsin" Zero-Beep Engine)
+        if (state.assistantListening || state.assistantTrainingInProgress || state.assistantTranscript.isNotBlank() || state.assistantReply.isNotBlank()) {
             AssistantBannerOverlay(
                 state = state,
                 onQuickVoiceCommand = { vm.submitVoiceText(it) },
+                onTrainWakeWord = { vm.trainSilentWakeWord() },
+                onToggleSilentWake = { vm.setWakeWordEnabled(it) },
                 onDismiss = { vm.dismissAssistant() },
                 modifier = Modifier
                     .align(Alignment.TopCenter)

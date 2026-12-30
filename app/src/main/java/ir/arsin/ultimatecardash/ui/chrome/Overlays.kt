@@ -100,6 +100,8 @@ fun VolumeHudOverlay(state: DashUiState, modifier: Modifier = Modifier) {
 fun AssistantBannerOverlay(
     state: DashUiState,
     onQuickVoiceCommand: (String) -> Unit,
+    onTrainWakeWord: () -> Unit,
+    onToggleSilentWake: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -108,7 +110,7 @@ fun AssistantBannerOverlay(
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         DashCard(
-            modifier = modifier.fillMaxWidth(0.76f),
+            modifier = modifier.fillMaxWidth(0.78f),
             radius = 24.dp,
             topAccentBar = p.cool,
             borderColor = p.cool.copy(alpha = 0.75f)
@@ -122,14 +124,16 @@ fun AssistantBannerOverlay(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Rounded.Mic, contentDescription = null, tint = p.cool, modifier = Modifier.size(24.dp))
                     Text(
-                        text = if (state.assistantListening) "Arsin · در حال شنیدن («Hey Arsin / هی آرسین»)"
-                        else "دستیار صوتی آرسین (Hey Arsin)",
+                        text = when {
+                            state.assistantTrainingInProgress -> "در حال ضبط الگوی صوتی «هی آرسین» (۱.۵ ثانیه صحبت کنید...)"
+                            state.assistantListening -> "Arsin · در حال شنیدن فرمان شما..."
+                            else -> "دستیار صوتی آرسین (بدون دینگ‌دینگ · Zero-Beep)"
+                        },
                         color = p.cool,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    // 9-bar live audio RMS visualizer driven directly by Android SpeechRecognizer RMS dB!
-                    if (state.assistantListening) {
+                    if (state.assistantListening || state.assistantTrainingInProgress) {
                         Canvas(modifier = Modifier.size(width = 76.dp, height = 22.dp)) {
                             val weights = floatArrayOf(0.35f, 0.65f, 0.90f, 0.55f, 1.0f, 0.60f, 0.85f, 0.50f, 0.32f)
                             val gap = size.width / weights.size
@@ -155,18 +159,37 @@ fun AssistantBannerOverlay(
                 )
             }
             if (state.assistantTranscript.isNotBlank()) {
-                Text(text = "\"${state.assistantTranscript}\"", color = p.tx, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(text = "\"${state.assistantTranscript}\"", color = p.tx, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
             if (state.assistantReply.isNotBlank()) {
-                Text(text = state.assistantReply, color = p.acc, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(text = state.assistantReply, color = p.acc, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            // Zero-Beep Offline Acoustic Wake-Word Training & Toggle Strip
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                DashPill(
+                    text = if (state.assistantTrainingInProgress) "در حال ضبط..."
+                    else if (state.assistantWakeTrained) "بازآموزش صدای «هی آرسین» ✓"
+                    else "ضبط صدای «هی آرسین» (۱.۵ ثانیه)",
+                    backgroundColor = p.accSoft,
+                    foregroundColor = p.acc,
+                    icon = Icons.Rounded.Mic,
+                    onClick = onTrainWakeWord
+                )
+                DashPill(
+                    text = if (state.assistantWakeWordEnabled && state.assistantWakeTrained) "بیدارباش بی‌صدا: روشن ✓"
+                    else "بیدارباش بی‌صدا: خاموش",
+                    backgroundColor = if (state.assistantWakeWordEnabled && state.assistantWakeTrained) p.cool.copy(alpha = 0.25f) else p.track,
+                    foregroundColor = if (state.assistantWakeWordEnabled && state.assistantWakeTrained) p.cool else p.tx2,
+                    onClick = { onToggleSilentWake(!state.assistantWakeWordEnabled) }
+                )
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val quickCmds = listOf(
+                    "مسیریابی به میدان آزادی" to "مسیر آزادی",
                     "هی آرسین وضعیت ماشین" to "وضعیت ماشین",
                     "هی آرسین حالت اسپرت" to "حالت اسپرت",
                     "هی آرسین خطایابی کن" to "خطایابی دیاگ",
                     "Hey Arsin open CarPlay" to "اپل کارپلی",
-                    "Hey Arsin check updates" to "چک آپدیت",
                     "دما ۲۱" to "کولر ۲۱°"
                 )
                 items(quickCmds) { (cmd, label) ->

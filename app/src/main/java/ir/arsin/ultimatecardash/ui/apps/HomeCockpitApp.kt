@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,25 +86,32 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val showSideKnobs = state.onScreenKnobsMode == OnScreenKnobsMode.PINNED_COCKPIT
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center
     ) {
+        val compactScreen = maxWidth < 960.dp || maxHeight < 500.dp
+        val dialSize = when {
+            maxWidth < 840.dp -> 158.dp
+            compactScreen -> 182.dp
+            else -> 224.dp
+        }
+        val rowHeight = (maxHeight * 0.88f).coerceIn(320.dp, 462.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(456.dp),
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
+                .height(rowHeight),
+            horizontalArrangement = Arrangement.spacedBy(if (compactScreen) 14.dp else 22.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left Oversized CNC Rotary Dial (Volume / Mute / Hey Arsin)
+            // Left Oversized CNC Rotary Dial (Volume / Mute / Arsin Voice)
             if (showSideKnobs) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.width(228.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (compactScreen) 10.dp else 16.dp),
+                    modifier = Modifier.width(dialSize + 4.dp)
                 ) {
                     OnScreenRotaryDial(
                         knob = state.leftKnob,
@@ -111,7 +119,7 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                         onTurn = { vm.actKnob(0, "turn", it) },
                         onPress = { vm.actKnob(0, "press") },
                         onHold = { vm.actKnob(0, "hold") },
-                        size = 224.dp
+                        size = dialSize
                     )
                     DashPill(
                         text = if (state.assistantListening) "Listening..." else tr("Voice", "آرسین صوتی"),
@@ -161,17 +169,17 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                                 Icon(Icons.Rounded.TurnRight, null, tint = p.acc, modifier = Modifier.size(26.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (state.activeRoute != null) tr("ACTIVE ROUTE", "مسیر فعال") else "MAPLIBRE NAV",
+                                        text = if (state.activeRoute != null) tr("ACTIVE ROUTE", "مسیر فعال") else "ARSIN NAV",
                                         color = p.cool,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 1.1.sp
                                     )
                                     Text(
-                                        text = state.activeRoute?.let { "${it.nextDistMeters} m · ${it.nextStreet}" }
-                                            ?: "350 m · Valiasr St",
+                                        text = state.activeRoute?.let { "${it.nextDistMeters} m · ${it.nextManeuverFa.ifBlank { it.nextStreet }}" }
+                                            ?: tr("Tap to Navigate", "لمس برای مسیریابی"),
                                         color = p.tx,
-                                        fontSize = 15.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -179,43 +187,71 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                                 }
                             }
 
-                            // Edgeless dark vector city grid seamlessly melting into the obsidian card
+                            // Dynamic Road Mini-Map: renders REAL active OSRM route polyline & live progress dot!
                             Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp)) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
                                     val w = size.width
                                     val h = size.height
-                                    val road = Color(0xFF232B36)
-                                    val minor = Color(0xFF1A2029)
-                                    drawLine(minor, Offset(w * 0.04f, h * 0.85f), Offset(w * 0.30f, h * 0.14f), strokeWidth = 4.5f)
-                                    drawLine(road, Offset(w * 0.02f, h * 0.56f), Offset(w * 0.96f, h * 0.44f), strokeWidth = 5.5f)
-                                    drawLine(road, Offset(w * 0.64f, h * 0.94f), Offset(w * 0.84f, h * 0.06f), strokeWidth = 4.5f)
-                                    drawLine(minor, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.94f, h * 0.16f), strokeWidth = 3.5f)
-                                    drawLine(minor, Offset(w * 0.68f, h * 0.52f), Offset(w * 0.96f, h * 0.82f), strokeWidth = 3.5f)
+                                    val road = if (p.dark) Color(0xFF232B36) else Color(0xFFD6DEE8)
+                                    val minor = if (p.dark) Color(0xFF1A2029) else Color(0xFFE5ECF3)
+                                    drawLine(minor, Offset(w * 0.04f, h * 0.85f), Offset(w * 0.30f, h * 0.14f), strokeWidth = 4.0f)
+                                    drawLine(road, Offset(w * 0.02f, h * 0.56f), Offset(w * 0.96f, h * 0.44f), strokeWidth = 5.0f)
+                                    drawLine(road, Offset(w * 0.64f, h * 0.94f), Offset(w * 0.84f, h * 0.06f), strokeWidth = 4.0f)
+                                    drawLine(minor, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.94f, h * 0.16f), strokeWidth = 3.0f)
 
-                                    val route = Path().apply {
-                                        moveTo(w * 0.47f, h * 0.92f)
-                                        lineTo(w * 0.47f, h * 0.48f)
-                                        lineTo(w * 0.77f, h * 0.37f)
-                                        lineTo(w * 0.81f, h * 0.08f)
-                                    }
-                                    drawPath(route, p.cool.copy(alpha = 0.28f), style = Stroke(14f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                                    drawPath(route, p.cool, style = Stroke(4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                    val r = state.activeRoute
+                                    if (r != null && r.coordinates.size >= 2) {
+                                        val pts = r.coordinates
+                                        val minLat = pts.minOf { it.first }
+                                        val maxLat = pts.maxOf { it.first }
+                                        val minLon = pts.minOf { it.second }
+                                        val maxLon = pts.maxOf { it.second }
+                                        val latSpan = (maxLat - minLat).coerceAtLeast(0.002)
+                                        val lonSpan = (maxLon - minLon).coerceAtLeast(0.002)
+                                        fun mapX(lon: Double) = (w * 0.10f + ((lon - minLon) / lonSpan) * w * 0.80f).toFloat()
+                                        fun mapY(lat: Double) = (h * 0.90f - ((lat - minLat) / latSpan) * h * 0.80f).toFloat()
 
-                                    val arrow = Path().apply {
-                                        moveTo(w * 0.47f, h * 0.57f)
-                                        lineTo(w * 0.41f, h * 0.77f)
-                                        lineTo(w * 0.47f, h * 0.72f)
-                                        lineTo(w * 0.53f, h * 0.77f)
-                                        close()
+                                        val path = Path()
+                                        val step = (pts.size / 64).coerceAtLeast(1)
+                                        pts.forEachIndexed { idx, (lat, lon) ->
+                                            if (idx == 0) path.moveTo(mapX(lon), mapY(lat))
+                                            else if (idx % step == 0 || idx == pts.lastIndex) path.lineTo(mapX(lon), mapY(lat))
+                                        }
+                                        drawPath(path, p.cool.copy(alpha = 0.28f), style = Stroke(12f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                        drawPath(path, p.cool, style = Stroke(4.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                                        val dest = pts.last()
+                                        drawCircle(p.heat, 5.5f, Offset(mapX(dest.second), mapY(dest.first)))
+                                        val curLat = if (r.snappedLat != 0.0) r.snappedLat else pts.first().first
+                                        val curLon = if (r.snappedLon != 0.0) r.snappedLon else pts.first().second
+                                        drawCircle(p.acc.copy(alpha = 0.35f), 11f, Offset(mapX(curLon), mapY(curLat)))
+                                        drawCircle(p.acc, 6f, Offset(mapX(curLon), mapY(curLat)))
+                                    } else {
+                                        val route = Path().apply {
+                                            moveTo(w * 0.47f, h * 0.92f)
+                                            lineTo(w * 0.47f, h * 0.48f)
+                                            lineTo(w * 0.77f, h * 0.37f)
+                                            lineTo(w * 0.81f, h * 0.08f)
+                                        }
+                                        drawPath(route, p.cool.copy(alpha = 0.28f), style = Stroke(13f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                        drawPath(route, p.cool, style = Stroke(4.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                                        val arrow = Path().apply {
+                                            moveTo(w * 0.47f, h * 0.57f)
+                                            lineTo(w * 0.41f, h * 0.77f)
+                                            lineTo(w * 0.47f, h * 0.72f)
+                                            lineTo(w * 0.53f, h * 0.77f)
+                                            close()
+                                        }
+                                        drawPath(arrow, p.acc)
                                     }
-                                    drawPath(arrow, p.acc)
                                 }
                             }
 
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
-                                    text = state.activeRoute?.let { "${"%.1f".format(it.distanceKm)} km · ${it.etaMinutes} min" }
-                                        ?: "12.4 km · 14 min",
+                                    text = state.activeRoute?.let { "${"%.1f".format(it.remainingDistanceKm)} km · ${it.remainingEtaMinutes} min" }
+                                        ?: if (state.gps.hasFix) "GPS · ${state.gps.satellites} sats" else "GPS Standby",
                                     style = tabularNumberStyle(11f, FontWeight.SemiBold, p.tx2)
                                 )
                                 Text(
@@ -265,7 +301,7 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = curTrack?.title?.removeSuffix(" (Demo)") ?: "Midnight Autobahn",
+                                        text = curTrack?.title ?: if (state.radioPlaying) "LIVE FM · ${"%.1f".format(state.radioFreqMhz)}" else tr("System Audio / Radio", "موزیک گوشی / رادیو"),
                                         color = p.tx,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
@@ -273,7 +309,7 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = curTrack?.artist ?: "Arsin Synth",
+                                        text = curTrack?.artist ?: tr("Tap for Media & Live FM", "کنترل اسپاتیفای یا رادیو"),
                                         color = p.tx2,
                                         fontSize = 11.sp,
                                         maxLines = 1
@@ -388,8 +424,8 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
             if (showSideKnobs) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.width(228.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (compactScreen) 10.dp else 16.dp),
+                    modifier = Modifier.width(dialSize + 4.dp)
                 ) {
                     OnScreenRotaryDial(
                         knob = state.rightKnob,
@@ -397,7 +433,7 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                         onTurn = { vm.actKnob(1, "turn", it) },
                         onPress = { vm.actKnob(1, "press") },
                         onHold = { vm.actKnob(1, "hold") },
-                        size = 224.dp
+                        size = dialSize
                     )
                     DashPill(
                         text = state.accentPreset.labelEn.substringAfter(" "),

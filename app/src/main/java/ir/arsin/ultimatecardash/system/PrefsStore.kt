@@ -90,9 +90,18 @@ class PrefsStore(context: Context) {
         get() = prefs.getInt("veh_octane_ron", 95)
         set(value) = prefs.edit().putInt("veh_octane_ron", value).apply()
 
+    // Default OFF so fresh installs NEVER emit unexpected microphone wake activity until user opts in!
     var wakeWordEnabled: Boolean
-        get() = prefs.getBoolean("hey_arsin_wake", true)
+        get() = prefs.getBoolean("hey_arsin_wake", false)
         set(value) = prefs.edit().putBoolean("hey_arsin_wake", value).apply()
+
+    var wakeTemplateCsv: String
+        get() = prefs.getString("hey_arsin_wake_tpl", "") ?: ""
+        set(value) = prefs.edit().putString("hey_arsin_wake_tpl", value).apply()
+
+    var savedPlacesJson: String
+        get() = prefs.getString("nav_saved_places", "") ?: ""
+        set(value) = prefs.edit().putString("nav_saved_places", value).apply()
 
     var autoCheckUpdates: Boolean
         get() = prefs.getBoolean("auto_check_updates", true)
@@ -135,11 +144,11 @@ class PrefsStore(context: Context) {
         set(value) = prefs.edit().putBoolean("haptic_knobs", value).apply()
 
     var tripAKm: Float
-        get() = prefs.getFloat("trip_a_km", 142.6f)
+        get() = prefs.getFloat("trip_a_km", 0.0f)
         set(value) = prefs.edit().putFloat("trip_a_km", value).apply()
 
     var tripBKm: Float
-        get() = prefs.getFloat("trip_b_km", 1284.0f)
+        get() = prefs.getFloat("trip_b_km", 0.0f)
         set(value) = prefs.edit().putFloat("trip_b_km", value).apply()
 
     fun isAddonEnabled(addon: AddonModuleId): Boolean =

@@ -565,21 +565,29 @@ private fun WirelessAirCastStage(state: DashUiState, vm: DashViewModel) {
                                     violet
                                 )
                             }
-                            Text("قابلیت‌های واقعی فعال پس از اسکن QR روی هات‌اسپات آیفون:", color = p.cool, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("• استریم زنده تصویر / دوربین و ارسال عکس روی همین صفحه (پشتیبانی AirPlay Photo + Live Stream)", color = p.tx, fontSize = 11.sp)
-                            Text("• ارسال فوری مقصد از آیفون به نقشه MapLibre خودرو با یک کلیک", color = p.tx, fontSize = 11.sp)
-                            Text("• ارسال لینک مستقیم ویدیو/فیلم (MP4/HLS) برای پخش سخت‌افزاری روی مانیتور", color = p.tx, fontSize = 11.sp)
-                            Text("• ریموت زنده موزیک، صدا، حالت‌های ECO/SPORT/SPORT+ و «هی آرسین» روی آیفون", color = p.tx, fontSize = 11.sp)
+                            Text("قابلیت‌های واقعی بدون خطا (روی Wi-Fi یا هات‌اسپات آیفون/اندروید):", color = p.cool, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("• ارسال فوری عکس با دوربین و گالری با بهینه‌سازی خودکار (بدون خطای HTTP)", color = p.tx, fontSize = 11.sp)
+                            Text("• آپلود و پخش مستقیم فیلم از گالری گوشی (MP4/MOV تا ۲۵۰ مگابایت) در ExoPlayer", color = p.tx, fontSize = 11.sp)
+                            Text("• ارسال مقصد به نقشه خودرو و ترسیم فوری مسیر خیابانی OSRM", color = p.tx, fontSize = 11.sp)
+                            Text("• ریموت زنده موزیک، صدا، حالت‌های ECO/SPORT/SPORT+ و «آرسین صوتی»", color = p.tx, fontSize = 11.sp)
                         }
 
-                        if (cp.thirdPartyAirPlayName != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             DashActionButton(
-                                label = "اجرای گیرنده نصب‌شده: ${cp.thirdPartyAirPlayName}",
-                                accent = true,
+                                label = "Miracast / Cast سیستم",
                                 height = 36.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { vm.launchThirdPartyAirPlay() }
+                                modifier = Modifier.weight(1f),
+                                onClick = { vm.openWirelessDisplayCast() }
                             )
+                            if (cp.thirdPartyAirPlayName != null) {
+                                DashActionButton(
+                                    label = "اجرای ${cp.thirdPartyAirPlayName}",
+                                    accent = true,
+                                    height = 36.dp,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { vm.launchThirdPartyAirPlay() }
+                                )
+                            }
                         }
                     }
                 }

@@ -8,14 +8,20 @@ import android.net.wifi.WifiManager
 import ir.arsin.ultimatecardash.hardware.AirPlayCompanionCallbacks
 import ir.arsin.ultimatecardash.hardware.AudioAndMediaEngine
 import ir.arsin.ultimatecardash.hardware.AudioDspEngine
+import ir.arsin.ultimatecardash.hardware.BleTpmsScanner
 import ir.arsin.ultimatecardash.hardware.CanObdEngine
 import ir.arsin.ultimatecardash.hardware.CarPlayWirelessEngine
 import ir.arsin.ultimatecardash.hardware.CarlinkitProtocolCodec
+import ir.arsin.ultimatecardash.hardware.DeviceContactsLoader
 import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
 import ir.arsin.ultimatecardash.hardware.GodwitDialUsbManager
 import ir.arsin.ultimatecardash.hardware.HeadUnitMcuBridge
 import ir.arsin.ultimatecardash.hardware.LevelSensorEngine
+import ir.arsin.ultimatecardash.hardware.LiveAircraftClient
+import ir.arsin.ultimatecardash.hardware.LiveWeatherClient
 import ir.arsin.ultimatecardash.hardware.LocationAndTrackEngine
+import ir.arsin.ultimatecardash.hardware.NavigationMath
+import ir.arsin.ultimatecardash.hardware.NavigationRemoteApi
 import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
 import ir.arsin.ultimatecardash.hardware.SportTuningController
 import ir.arsin.ultimatecardash.hardware.VehicleBodyDecoderEngine
@@ -115,19 +121,56 @@ class DashViewModel(private val appContext: Context) {
     )
     val state: StateFlow<DashUiState> = _state.asStateFlow()
 
-    private val audioEngine = AudioAndMediaEngine(appContext) { playing, idx ->
-        _state.update {
-            it.copy(
-                isMusicPlaying = playing,
-                currentTrackIndex = idx,
-                activeAudioSource = if (playing) "Media" else it.activeAudioSource
-            )
+    private val audioEngine = AudioAndMediaEngine(
+        context = appContext,
+        onPlaybackChanged = { playing, idx ->
+            _state.update {
+                it.copy(
+                    isMusicPlaying = playing,
+                    currentTrackIndex = idx,
+                    activeAudioSource = if (playing) "Media" else it.activeAudioSource
+                )
+            }
+            refreshKnobs()
+        },
+        onRadioStatusChanged = { playing, buffering, err ->
+            _state.update {
+                it.copy(
+                    radioPlaying = playing,
+                    radioBuffering = buffering,
+                    radioStreamError = err,
+                    activeAudioSource = if (playing) "Radio" else it.activeAudioSource
+                )
+            }
+            refreshKnobs()
         }
-        refreshKnobs()
-    }
+    )
+
+    private val bleTpmsScanner = BleTpmsScanner(
+        context = appContext,
+        onSensorPacket = { wheelIdx, psi, tempC, bat, mac ->
+            scope.launch {
+                _state.update { st ->
+                    val updated = st.tpms.tires.mapIndexed { idx, tire ->
+                        if (idx == wheelIdx) tire.copy(psi = psi, tempC = tempC, batteryPct = bat, sensorBound = true) else tire
+                    }
+                    st.copy(tpms = st.tpms.copy(tires = updated, lastBleMessage = "داده زنده BLE TPMS دریافت شد ($mac) ✓"))
+                }
+            }
+        },
+        onScanStatus = { scanning, msg ->
+            scope.launch {
+                _state.update { it.copy(tpms = it.tpms.copy(bleScanning = scanning, lastBleMessage = msg)) }
+            }
+        }
+    )
 
     private var lastGpsLocMs = 0L
     private var lastScvBoostTier = 0
+    private var lastRerouteMs = 0L
+    private var lastAnnouncedStepIdx = -1
+    private var routeSimJob: Job? = null
+    private var mediaPosJob: Job? = null
 
     private val locationEngine = LocationAndTrackEngine(
         context = appContext,
@@ -136,6 +179,11 @@ class DashViewModel(private val appContext: Context) {
             val dtHours = if (lastGpsLocMs > 0L) ((now - lastGpsLocMs) / 3_600_000f).coerceIn(0f, 0.05f) else 0f
             lastGpsLocMs = now
             val deltaKm = if (gps.speedKmh > 2.5f) gps.speedKmh * dtHours else 0f
+
+            // If user starts physically driving while route simulation preview is on, yield immediately to real GPS!
+            if (gps.speedKmh > 8f && _state.value.activeRoute?.simulationActive == true) {
+                stopRouteSimulation()
+            }
 
             _state.update { st ->
                 val gear = if (gps.speedKmh > 4f) "D" else st.obd.gear
@@ -148,9 +196,62 @@ class DashViewModel(private val appContext: Context) {
                 val limit = st.smartRules.speedLimitAlertKmh
                 val overSpeed = limit > 0 && gps.speedKmh >= limit
                 val nextHist = if (deltaKm > 0f) (st.trip.speedSparkline + gps.speedKmh).takeLast(24) else st.trip.speedSparkline
+
+                // Real-time road-snapping map-matching onto active OSRM route!
+                val matchedRoute = st.activeRoute?.let { r ->
+                    if (!r.simulationActive && r.coordinates.size >= 2) {
+                        val snap = NavigationMath.snapToRoute(gps.lat, gps.lon, r.coordinates)
+                        val (stepIdx, distToTurn) = NavigationMath.resolveActiveStep(snap.snappedLat, snap.snappedLon, r)
+                        val curStep = r.steps.getOrNull(stepIdx)
+                        val remKm = (snap.remainingMeters / 1000f).coerceAtLeast(0f)
+                        val spdRef = gps.speedKmh.coerceAtLeast(25f)
+                        val remEta = ((remKm / spdRef) * 60f).roundToInt().coerceAtLeast(1)
+                        if (stepIdx != lastAnnouncedStepIdx && curStep != null && !st.navVoiceMuted) {
+                            lastAnnouncedStepIdx = stepIdx
+                            voiceEngine.speak(
+                                if (st.persian) curStep.instructionFa else curStep.instructionEn,
+                                st.persian
+                            )
+                        }
+                        if (snap.offRouteMeters > 68f && now - lastRerouteMs > 12_000L) {
+                            lastRerouteMs = now
+                            val dest = r.coordinates.last()
+                            startRouteToCoordinate(dest.first, dest.second, r.destinationName)
+                        }
+                        r.copy(
+                            snappedLat = snap.snappedLat,
+                            snappedLon = snap.snappedLon,
+                            snappedBearingDeg = snap.bearingDeg,
+                            offRouteMeters = snap.offRouteMeters,
+                            remainingDistanceKm = remKm,
+                            remainingEtaMinutes = remEta,
+                            progressFraction = snap.progressFraction,
+                            currentStepIndex = stepIdx,
+                            nextDistMeters = distToTurn,
+                            nextManeuver = curStep?.instructionEn ?: r.nextManeuver,
+                            nextManeuverFa = curStep?.instructionFa ?: r.nextManeuverFa,
+                            nextManeuverType = curStep?.maneuverType ?: r.nextManeuverType,
+                            nextManeuverModifier = curStep?.maneuverModifier ?: r.nextManeuverModifier,
+                            nextStreet = curStep?.streetName ?: r.nextStreet
+                        )
+                    } else r
+                }
+
+                val nextSport = if (!st.obd.connected && gps.speedKmh > 1f) {
+                    sportController.onTelemetryTick(
+                        current = st.sport,
+                        obd = st.obd,
+                        gpsSpeedKmh = gps.speedKmh,
+                        pitchDeg = st.level.pitchDeg,
+                        rollDeg = st.level.rollDeg
+                    )
+                } else st.sport
+
                 st.copy(
                     gps = gps,
+                    activeRoute = matchedRoute,
                     speedWarningActive = overSpeed,
+                    sport = nextSport,
                     obd = if (!st.obd.connected) st.obd.copy(speedKmh = gps.speedKmh.roundToInt(), gear = gear) else st.obd,
                     trip = st.trip.copy(
                         tripAKm = nextTripA,
@@ -366,16 +467,21 @@ class DashViewModel(private val appContext: Context) {
         val restoredMaint = _state.value.tpms.maintenance.map { item ->
             item.copy(remainingKm = prefs.getMaintenanceRemainingKm(item.id, item.remainingKm))
         }
+        val trainedWake = voiceEngine.loadSavedWakeTemplate(prefs.wakeTemplateCsv)
+        val restoredPlaces = loadSavedPlacesFromPrefs()
         _state.update {
             it.copy(
                 volumeLevel = audioEngine.getSystemVolumePercent(),
+                assistantWakeTrained = trainedWake,
+                savedPlaces = restoredPlaces,
                 track = it.track.copy(bestZeroToHundredSec = prefs.bestZeroToHundredSec.takeIf { b -> b > 0f }),
                 tpms = it.tpms.copy(maintenance = restoredMaint)
             )
         }
         applyAutoNightIfEnabled()
         voiceEngine.initTts()
-        if (prefs.wakeWordEnabled) {
+        // Only start ZERO-BEEP silent AudioRecord wake engine if user explicitly enabled AND trained their voice print!
+        if (prefs.wakeWordEnabled && trainedWake) {
             voiceEngine.setAlwaysOnWakeEnabled(true, _state.value.persian)
         }
         if (prefs.autoCheckUpdates) {
@@ -398,8 +504,11 @@ class DashViewModel(private val appContext: Context) {
         }
         refreshSystemInfo()
         refreshMediaLibraries()
+        refreshDeviceContacts()
+        refreshLiveWeather()
         refreshKnobs(pushToDials = true)
         startRingLoop()
+        startMediaPositionLoop()
         if (_state.value.smartRules.autoPlayMediaOnBoot) {
             scope.launch {
                 delay(1500)
@@ -410,6 +519,9 @@ class DashViewModel(private val appContext: Context) {
 
     fun stop() {
         ringLoopJob?.cancel()
+        routeSimJob?.cancel()
+        mediaPosJob?.cancel()
+        bleTpmsScanner.stopScan()
         locationEngine.stop()
         levelEngine.stop()
         dialUsbManager.stop()
@@ -426,8 +538,22 @@ class DashViewModel(private val appContext: Context) {
     fun onPermissionsGranted() {
         locationEngine.start()
         refreshMediaLibraries()
-        if (_state.value.assistantWakeWordEnabled) {
+        refreshDeviceContacts()
+        if (_state.value.assistantWakeWordEnabled && _state.value.assistantWakeTrained) {
             voiceEngine.setAlwaysOnWakeEnabled(true, _state.value.persian)
+        }
+    }
+
+    private fun startMediaPositionLoop() {
+        mediaPosJob?.cancel()
+        mediaPosJob = scope.launch {
+            while (isActive) {
+                if (_state.value.isMusicPlaying) {
+                    val (pos, dur) = audioEngine.getPositionAndDuration()
+                    _state.update { it.copy(mediaPositionMs = pos, mediaDurationMs = dur) }
+                }
+                delay(500)
+            }
         }
     }
 
@@ -479,21 +605,79 @@ class DashViewModel(private val appContext: Context) {
             val music = audioEngine.scanMusic()
             val videos = audioEngine.scanVideos()
             val photos = audioEngine.scanPhotos()
-            val effectiveTracks = music.ifEmpty {
-                listOf(
-                    MediaTrack(1, "Midnight Autobahn (Demo)", "Arsin Synth", "OLED Cockpit", 214_000L, ""),
-                    MediaTrack(2, "Canyon Horizon (Demo)", "Red Mesa", "Overland Sessions", 198_000L, ""),
-                    MediaTrack(3, "Desert Stars (Demo)", "TrailCurrent", "Godwit Mix", 242_000L, "")
-                )
-            }
-            audioEngine.setTracks(effectiveTracks)
+            audioEngine.setTracks(music)
             _state.update {
                 it.copy(
-                    tracks = effectiveTracks,
+                    tracks = music,
                     videos = videos,
                     photos = photos
                 )
             }
+        }
+    }
+
+    fun refreshDeviceContacts() {
+        scope.launch(Dispatchers.IO) {
+            val (list, fromDevice) = DeviceContactsLoader.loadContacts(appContext)
+            _state.update { it.copy(contacts = list, contactsLoadedFromDevice = fromDevice) }
+        }
+    }
+
+    fun refreshLiveWeather() {
+        val g = _state.value.gps
+        _state.update { it.copy(weather = it.weather.copy(loading = true, error = "")) }
+        scope.launch(Dispatchers.IO) {
+            val res = runCatching { LiveWeatherClient.fetchForLocation(g.lat, g.lon) }
+            res.onSuccess { w ->
+                _state.update { st ->
+                    st.copy(
+                        weather = w,
+                        // Update outside temp in StatusBar automatically when Vehicle CAN bus is not actively overriding it
+                        climate = if (st.body.decodedFramesCount == 0) st.climate.copy(outsideTempC = w.tempC.roundToInt()) else st.climate
+                    )
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(weather = it.weather.copy(loading = false, error = "خطا در دریافت آب‌وهوای زنده (اینترنت را بررسی کنید)"))
+                }
+            }
+        }
+    }
+
+    fun refreshLiveAircraftRadar() {
+        val g = _state.value.gps
+        _state.update { it.copy(aircraftLoading = true) }
+        scope.launch(Dispatchers.IO) {
+            val res = runCatching { LiveAircraftClient.fetchOverheadAircraft(g.lat, g.lon) }
+            res.onSuccess { list ->
+                _state.update {
+                    it.copy(
+                        aircraftTargets = list,
+                        aircraftLoading = false,
+                        aircraftLiveSource = "OpenSky Live ADS-B (${"%.2f".format(g.lat)}°, ${"%.2f".format(g.lon)}°)"
+                    )
+                }
+            }.onFailure {
+                _state.update {
+                    it.copy(
+                        aircraftLoading = false,
+                        aircraftLiveSource = "OpenSky Offline — اینترنت را بررسی کنید"
+                    )
+                }
+            }
+        }
+    }
+
+    fun onDashcamRecordingChanged(recording: Boolean, elapsedSec: Int, savedUri: String) {
+        _state.update {
+            it.copy(
+                dashcamRecording = recording,
+                dashcamElapsedSec = elapsedSec,
+                dashcamLastClipPath = if (savedUri.isNotBlank()) savedUri else it.dashcamLastClipPath
+            )
+        }
+        if (!recording && savedUri.isNotBlank()) {
+            showToast("ویدیو دش‌کم با موفقیت در گالری Movies/ArsinDashcam ذخیره شد ✓")
         }
     }
 
@@ -662,18 +846,17 @@ class DashViewModel(private val appContext: Context) {
     }
 
     fun scanBleTpmsSensors() {
-        _state.update { it.copy(tpms = it.tpms.copy(bleScanning = true)) }
-        scope.launch {
-            delay(1800)
-            _state.update { st ->
-                st.copy(
-                    tpms = st.tpms.copy(
-                        bleScanning = false,
-                        tires = st.tpms.tires.map { it.copy(sensorBound = true) }
-                    )
-                )
+        bleTpmsScanner.startScan(timeoutMs = 10_000L) { block ->
+            scope.launch { block() }
+        }
+    }
+
+    fun adjustManualTirePsi(wheelIndex: Int, deltaPsi: Float) {
+        _state.update { st ->
+            val updated = st.tpms.tires.mapIndexed { idx, tire ->
+                if (idx == wheelIndex) tire.copy(psi = (tire.psi + deltaPsi).coerceIn(15f, 60f)) else tire
             }
-            showToast("4 TPMS Tire Sensors synced")
+            st.copy(tpms = st.tpms.copy(tires = updated, lastBleMessage = "فشار باد چرخ به‌صورت دستی ثبت شد ✓"))
         }
     }
 
@@ -918,6 +1101,12 @@ class DashViewModel(private val appContext: Context) {
 
     fun toggleAirCastReceiver() = carPlayEngine.toggleAirCastServer()
     fun clearAirCastFrame() = carPlayEngine.clearLiveCastFrame()
+    fun openWirelessDisplayCast() {
+        if (!carPlayEngine.openNativeWirelessDisplaySettings()) {
+            showToast("این دستگاه منوی Cast سیستمی ندارد — از QR Code همین صفحه استفاده کنید")
+        }
+    }
+
     fun launchThirdPartyAirPlay() {
         if (!carPlayEngine.launchThirdPartyAirPlay()) {
             showToast("اپ جانبی AirScreen / AirReceiver روی مانیتور یافت نشد — از AirPlay Pro داخلی استفاده کنید")
@@ -1351,6 +1540,10 @@ class DashViewModel(private val appContext: Context) {
     fun togglePlayPause() = audioEngine.togglePlayPause()
     fun nextTrack() = audioEngine.nextTrack(_state.value.shuffleEnabled)
     fun prevTrack() = audioEngine.prevTrack()
+    fun seekMediaTo(ms: Long) {
+        audioEngine.seekTo(ms)
+        _state.update { it.copy(mediaPositionMs = ms) }
+    }
     fun toggleShuffle() {
         val next = !_state.value.shuffleEnabled
         _state.update { it.copy(shuffleEnabled = next) }
@@ -1358,11 +1551,36 @@ class DashViewModel(private val appContext: Context) {
     }
 
     fun openVideo(uri: String) = _state.update { it.copy(activeVideoUri = uri, videoFullscreen = false) }
+    fun closeVideoPlayer() = _state.update { it.copy(activeVideoUri = null, videoFullscreen = false) }
     fun toggleVideoFullscreen() = _state.update { it.copy(videoFullscreen = !it.videoFullscreen) }
+
+    fun playRadioStation(st: FmStation) {
+        _state.update { it.copy(radioFreqMhz = st.freqMhz, activeAudioSource = "Radio", radioActiveUrl = st.streamUrl, radioStreamError = "") }
+        if (st.streamUrl.startsWith("http")) {
+            audioEngine.playRadioStream(st.streamUrl)
+            showToast("در حال اتصال به رادیو زنده: ${st.callSign}")
+        }
+        refreshKnobs(pushToDials = true)
+    }
+
+    fun playCustomRadioUrl(url: String) {
+        _state.update { it.copy(activeAudioSource = "Radio", radioActiveUrl = url, radioStreamError = "") }
+        audioEngine.playRadioStream(url)
+        showToast("شروع پخش استریم رادیو آنلاین ✓")
+    }
+
+    fun stopRadioPlayback() {
+        audioEngine.stopRadioStream()
+        _state.update { it.copy(radioPlaying = false, radioBuffering = false) }
+    }
 
     fun tuneRadio(freqMhz: Float) {
         val clamped = ((freqMhz * 10f).roundToInt() / 10f).coerceIn(87.5f, 108.0f)
-        _state.update { it.copy(radioFreqMhz = clamped, radioPlaying = true, activeAudioSource = "Radio") }
+        val match = _state.value.radioStations.minByOrNull { abs(it.freqMhz - clamped) }?.takeIf { abs(it.freqMhz - clamped) < 0.25f }
+        _state.update { it.copy(radioFreqMhz = clamped, activeAudioSource = "Radio") }
+        if (match != null && match.streamUrl.startsWith("http")) {
+            audioEngine.playRadioStream(match.streamUrl)
+        }
         refreshKnobs(pushToDials = true)
     }
 
@@ -1373,20 +1591,21 @@ class DashViewModel(private val appContext: Context) {
         if (list.isEmpty()) return
         val cur = _state.value.radioFreqMhz
         val next = list.firstOrNull { it.freqMhz > cur + 0.05f } ?: list.first()
-        tuneRadio(next.freqMhz)
+        playRadioStation(next)
     }
 
-    fun launchNativeRadio() { if (!mcuBridge.launchNativeRadio()) showToast("No native MCU Radio app found — built-in tuner active") }
+    fun launchNativeRadio() { if (!mcuBridge.launchNativeRadio()) showToast("No native MCU Radio app found — live internet FM active") }
     fun launchNativePhone() { if (!mcuBridge.launchNativeBluetoothPhone()) showToast("No native MCU Bluetooth Phone app found") }
     fun launchNativeDsp() { if (!mcuBridge.launchNativeDspEqualizer()) showToast("No native DSP/Equalizer app found") }
     fun launchNativeCamera() { if (!mcuBridge.launchNativeCameraOr360()) showToast("No native MCU 360/Camera app found — CameraX active") }
     fun launchAndroidApp(pkg: String) { if (!mcuBridge.launchApp(pkg)) showToast("Unable to launch $pkg") }
 
-    // --- Navigation, Search, Routing & GPX Trails ---
+    // --- Real OSRM Turn-by-Turn Navigation, Search, POI Categories, Map-Matching & Preview Drive ---
 
     fun setMapZoom(z: Double) = _state.update { it.copy(mapZoom = z.coerceIn(2.0, 19.5)) }
     fun toggleMapHeadingUp() = _state.update { it.copy(mapHeadingUp = !it.mapHeadingUp) }
     fun toggleMap3d() = _state.update { it.copy(map3dTilt = !it.map3dTilt) }
+    fun toggleNavVoiceMuted() = _state.update { it.copy(navVoiceMuted = !it.navVoiceMuted) }
 
     fun setOfflineTilesPath(path: String) {
         prefs.offlineTilesPath = path.trim()
@@ -1397,128 +1616,156 @@ class DashViewModel(private val appContext: Context) {
     fun searchPlaces(query: String) {
         val q = query.trim()
         if (q.length < 2) {
-            _state.update { it.copy(searchResults = emptyList()) }
+            _state.update { it.copy(searchResults = emptyList(), navSearching = false) }
             return
         }
         val curLat = _state.value.gps.lat
         val curLon = _state.value.gps.lon
+        _state.update { it.copy(navSearching = true) }
         scope.launch(Dispatchers.IO) {
-            val results = fetchPlacesOnlineOrPhoton(q, curLat, curLon)
-            _state.update { it.copy(searchResults = results) }
+            val results = NavigationRemoteApi.searchPlaces(q, curLat, curLon)
+            _state.update { it.copy(searchResults = results, navSearching = false) }
+            if (results.isEmpty()) {
+                scope.launch(Dispatchers.Main) { showToast("مکانی با این نام پیدا نشد — اتصال اینترنت را بررسی کنید") }
+            }
         }
     }
 
-    private fun fetchPlacesOnlineOrPhoton(q: String, lat: Double, lon: Double): List<NavPlaceResult> {
-        val enc = URLEncoder.encode(q, "UTF-8")
-        val photonRes = runCatching {
-            val conn = (URL("http://127.0.0.1:2322/api?q=$enc&lat=$lat&lon=$lon&limit=6").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 600
-                readTimeout = 1000
-            }
-            val json = JSONObject(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
-            val feats = json.getJSONArray("features")
-            (0 until feats.length()).map { i ->
-                val f = feats.getJSONObject(i)
-                val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
-                val props = f.getJSONObject("properties")
-                val pLon = coords.getDouble(0)
-                val pLat = coords.getDouble(1)
-                NavPlaceResult(
-                    name = props.optString("name", q),
-                    subtitle = listOf(props.optString("city"), props.optString("country")).filter { it.isNotBlank() }.joinToString(", "),
-                    lat = pLat, lon = pLon, distanceKm = haversineKm(lat, lon, pLat, pLon)
-                )
-            }
-        }.getOrNull()
-        if (!photonRes.isNullOrEmpty()) return photonRes
-
-        val nomRes = runCatching {
-            val conn = (URL("https://nominatim.openstreetmap.org/search?format=json&limit=6&q=$enc").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3500
-                readTimeout = 5000
-                setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.1")
-            }
-            val arr = JSONArray(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                val pLat = o.getDouble("lat")
-                val pLon = o.getDouble("lon")
-                val parts = o.optString("display_name", q).split(",").map { it.trim() }
-                NavPlaceResult(
-                    name = parts.firstOrNull() ?: q,
-                    subtitle = parts.drop(1).take(2).joinToString(", "),
-                    lat = pLat, lon = pLon, distanceKm = haversineKm(lat, lon, pLat, pLon)
-                )
-            }
-        }.getOrNull()
-        if (!nomRes.isNullOrEmpty()) return nomRes
-
-        return listOf(NavPlaceResult("$q (Offline Waypoint)", "Estimated bearing", lat + 0.035, lon + 0.042, 5.4f))
+    fun searchNearbyCategory(categoryQuery: String) {
+        val curLat = _state.value.gps.lat
+        val curLon = _state.value.gps.lon
+        _state.update { it.copy(navSearching = true) }
+        scope.launch(Dispatchers.IO) {
+            val results = NavigationRemoteApi.searchNearbyCategory(categoryQuery, curLat, curLon)
+            _state.update { it.copy(searchResults = results, navSearching = false) }
+        }
     }
 
-    fun startRouteTo(place: NavPlaceResult) {
+    fun saveCurrentLocationAs(name: String, category: String) {
         val g = _state.value.gps
-        val fallbackDist = haversineKm(g.lat, g.lon, place.lat, place.lon).coerceAtLeast(0.5f)
-        _state.update {
-            it.copy(
-                activeRoute = RouteSummary(
-                    destinationName = place.name,
-                    distanceKm = fallbackDist,
-                    etaMinutes = (fallbackDist * 1.15f).roundToInt().coerceAtLeast(2),
-                    nextManeuver = "Head towards destination",
-                    nextStreet = place.name,
-                    nextDistMeters = (fallbackDist * 250).roundToInt().coerceIn(150, 1800),
-                    coordinates = listOf(g.lat to g.lon, place.lat to place.lon)
-                ),
-                searchResults = emptyList()
-            )
+        val next = _state.value.savedPlaces.filterNot { it.category == category } +
+            SavedPlace(id = category, name = name, category = category, lat = g.lat, lon = g.lon)
+        _state.update { it.copy(savedPlaces = next) }
+        persistSavedPlaces(next)
+        showToast("$name در موقعیت فعلی GPS ذخیره شد ✓")
+    }
+
+    private fun loadSavedPlacesFromPrefs(): List<SavedPlace> = runCatching {
+        val raw = prefs.savedPlacesJson
+        if (raw.isBlank()) return emptyList()
+        val arr = JSONArray(raw)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            SavedPlace(o.getString("id"), o.getString("name"), o.getString("cat"), o.getDouble("lat"), o.getDouble("lon"))
         }
+    }.getOrDefault(emptyList())
+
+    private fun persistSavedPlaces(list: List<SavedPlace>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(JSONObject().put("id", p.id).put("name", p.name).put("cat", p.category).put("lat", p.lat).put("lon", p.lon))
+        }
+        prefs.savedPlacesJson = arr.toString()
+    }
+
+    fun startRouteTo(place: NavPlaceResult) = startRouteToCoordinate(place.lat, place.lon, place.name)
+
+    fun startRouteToCoordinate(destLat: Double, destLon: Double, destName: String) {
+        stopRouteSimulation()
+        lastAnnouncedStepIdx = -1
+        val g = _state.value.gps
+        _state.update { it.copy(navRouting = true, searchResults = emptyList()) }
+        showToast("در حال محاسبه مسیر خیابانی به $destName...")
+
         scope.launch(Dispatchers.IO) {
-            runCatching {
-                val url = "https://router.project-osrm.org/route/v1/driving/${g.lon},${g.lat};${place.lon},${place.lat}?overview=simplified&geometries=geojson&steps=true"
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 5000
-                    setRequestProperty("User-Agent", "ArsinUltimateCarDash/1.1")
+            val realRoute = NavigationRemoteApi.fetchRoadRoute(g.lat, g.lon, destLat, destLon, destName)
+            if (realRoute != null) {
+                _state.update { it.copy(activeRoute = realRoute, navRouting = false) }
+                if (!_state.value.navVoiceMuted) {
+                    val spoken = if (_state.value.persian) {
+                        "مسیر به $destName آماده شد. فاصله ${"%.1f".format(realRoute.distanceKm)} کیلومتر. ${realRoute.nextManeuverFa}"
+                    } else {
+                        "Route to $destName ready. ${"%.1f".format(realRoute.distanceKm)} kilometers. ${realRoute.nextManeuver}"
+                    }
+                    voiceEngine.speak(spoken, _state.value.persian)
                 }
-                val json = JSONObject(BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() })
-                val route = json.getJSONArray("routes").getJSONObject(0)
-                val distKm = (route.getDouble("distance") / 1000.0).toFloat()
-                val durMin = (route.getDouble("duration") / 60.0).roundToInt().coerceAtLeast(1)
-                val coordsJson = route.getJSONObject("geometry").getJSONArray("coordinates")
-                val coords = (0 until coordsJson.length()).map { i ->
-                    val pair = coordsJson.getJSONArray(i)
-                    pair.getDouble(1) to pair.getDouble(0)
+            } else {
+                _state.update { it.copy(navRouting = false) }
+                scope.launch(Dispatchers.Main) {
+                    showToast("خطا در اتصال به سرور مسیریابی OSRM — اتصال اینترنت را بررسی کنید")
                 }
-                val leg = route.getJSONArray("legs").getJSONObject(0)
-                val steps = leg.getJSONArray("steps")
-                val firstStep = if (steps.length() > 1) steps.getJSONObject(1) else steps.getJSONObject(0)
-                val man = firstStep.getJSONObject("maneuver")
-                val nextStreet = firstStep.optString("name", place.name).ifBlank { place.name }
-                val nextDist = firstStep.optDouble("distance", 350.0).roundToInt()
-                val type = man.optString("type", "turn")
-                val mod = man.optString("modifier", "straight")
-                _state.update {
-                    it.copy(
-                        activeRoute = RouteSummary(
-                            destinationName = place.name,
-                            distanceKm = distKm,
-                            etaMinutes = durMin,
-                            nextManeuver = "$type $mod".trim().replaceFirstChar { ch -> ch.uppercase() },
-                            nextStreet = nextStreet,
-                            nextDistMeters = nextDist,
-                            coordinates = coords
+            }
+        }
+    }
+
+    /** Smoothly drives the geo-anchored car chevron ALONG THE REAL OSRM STREET GEOMETRY so user can preview/test turn-by-turn navigation anywhere! */
+    fun toggleRouteSimulation() {
+        val r = _state.value.activeRoute ?: return
+        if (r.simulationActive) {
+            stopRouteSimulation()
+            return
+        }
+        if (r.coordinates.size < 2) return
+        routeSimJob?.cancel()
+        _state.update { it.copy(activeRoute = it.activeRoute?.copy(simulationActive = true)) }
+        showToast("پیش‌نمایش حرکت واقعی داخل معابر مسیر فعال شد ✓")
+        routeSimJob = scope.launch {
+            var distTraveledM = 0.0
+            val speedMps = 15.0 // 54 km/h realistic urban cruise
+            while (isActive) {
+                val cur = _state.value.activeRoute ?: break
+                if (!cur.simulationActive) break
+                val totalM = (cur.distanceKm * 1000.0).coerceAtLeast(100.0)
+                distTraveledM += speedMps * 0.25
+                if (distTraveledM >= totalM) {
+                    _state.update { it.copy(activeRoute = it.activeRoute?.copy(simulationActive = false, remainingDistanceKm = 0f, remainingEtaMinutes = 0, nextManeuverFa = "به مقصد رسیدید ✓")) }
+                    if (!_state.value.navVoiceMuted) voiceEngine.speak("به مقصد رسیدید", true)
+                    break
+                }
+                val (sLat, sLon, brg) = NavigationMath.samplePointAlongRoute(cur.coordinates, distTraveledM)
+                val (stepIdx, distToTurn) = NavigationMath.resolveActiveStep(sLat, sLon, cur)
+                val stp = cur.steps.getOrNull(stepIdx)
+                val remKm = ((totalM - distTraveledM) / 1000.0).toFloat().coerceAtLeast(0f)
+                val remEta = ((remKm / 54f) * 60f).roundToInt().coerceAtLeast(1)
+                if (stepIdx != lastAnnouncedStepIdx && stp != null && !_state.value.navVoiceMuted) {
+                    lastAnnouncedStepIdx = stepIdx
+                    voiceEngine.speak(if (_state.value.persian) stp.instructionFa else stp.instructionEn, _state.value.persian)
+                }
+                _state.update { st ->
+                    st.copy(
+                        activeRoute = st.activeRoute?.copy(
+                            snappedLat = sLat,
+                            snappedLon = sLon,
+                            snappedBearingDeg = brg,
+                            currentStepIndex = stepIdx,
+                            nextDistMeters = distToTurn,
+                            remainingDistanceKm = remKm,
+                            remainingEtaMinutes = remEta,
+                            progressFraction = (distTraveledM / totalM).toFloat().coerceIn(0f, 1f),
+                            nextManeuver = stp?.instructionEn ?: cur.nextManeuver,
+                            nextManeuverFa = stp?.instructionFa ?: cur.nextManeuverFa,
+                            nextManeuverType = stp?.maneuverType ?: cur.nextManeuverType,
+                            nextManeuverModifier = stp?.maneuverModifier ?: cur.nextManeuverModifier,
+                            nextStreet = stp?.streetName ?: cur.nextStreet
                         )
                     )
                 }
-                voiceEngine.speak("Starting route to ${place.name}. ${"%.1f".format(distKm)} kilometers.", _state.value.persian)
+                delay(250)
             }
         }
     }
 
+    private fun stopRouteSimulation() {
+        routeSimJob?.cancel()
+        routeSimJob = null
+        _state.update { it.copy(activeRoute = it.activeRoute?.copy(simulationActive = false)) }
+    }
+
     fun cancelRoute() {
+        stopRouteSimulation()
+        lastAnnouncedStepIdx = -1
         _state.update { it.copy(activeRoute = null) }
-        showToast("Navigation ended")
+        showToast("مسیریابی پایان یافت")
     }
 
     fun toggleTrailRecording() {
@@ -1622,16 +1869,16 @@ class DashViewModel(private val appContext: Context) {
     fun toggleParkingLines() = _state.update { it.copy(showParkingLines = !it.showParkingLines) }
 
     fun startPhoneCall(name: String, number: String) {
-        runCatching {
-            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        val clean = number.replace(Regex("[^0-9+*#]"), "")
+        if (clean.isBlank()) return
+        val launched = runCatching {
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             appContext.startActivity(intent)
-        }
-        _state.update { it.copy(inCallName = name, inCallSeconds = 0) }
-        callTimerJob?.cancel()
-        callTimerJob = scope.launch {
-            while (isActive && _state.value.inCallName != null) {
-                delay(1000)
-                _state.update { it.copy(inCallSeconds = it.inCallSeconds + 1) }
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            if (!mcuBridge.launchNativeBluetoothPhone()) {
+                showToast("شماره‌گیر تلفنی روی این دستگاه نصب نیست ($clean)")
             }
         }
     }
@@ -1641,16 +1888,54 @@ class DashViewModel(private val appContext: Context) {
         _state.update { it.copy(inCallName = null, inCallSeconds = 0) }
     }
 
-    // --- "Hey Arsin" Always-Listening Voice Assistant ---
+    // --- Zero-Beep "Hey Arsin" Voice Assistant + Offline Acoustic Voice-Print Trainer ---
+
+    fun setWakeWordEnabled(enabled: Boolean) = setHeyArsinWakeWordEnabled(enabled)
 
     fun setHeyArsinWakeWordEnabled(enabled: Boolean) {
+        if (enabled && !voiceEngine.hasTrainedWakeTemplate()) {
+            showToast("ابتدا روی «ضبط صدای هی آرسین (۱.۵ ثانیه)» بزنید تا بدون صدای دینگ‌دینگ فعال شود!")
+            _state.update { it.copy(assistantReply = "برای فعال‌سازی بیدارباش بی‌صدا (بدون دینگ‌دینگ اندروید)، ابتدا ۱.۵ ثانیه صدای «هی آرسین» را ضبط کنید.") }
+            return
+        }
         prefs.wakeWordEnabled = enabled
         _state.update { it.copy(assistantWakeWordEnabled = enabled) }
         voiceEngine.setAlwaysOnWakeEnabled(enabled, _state.value.persian)
         showToast(
-            if (enabled) "دستیار صوتی «Hey Arsin / هی آرسین» همیشه-شنونده فعال شد ✓"
-            else "شنود پیوسته «Hey Arsin» خاموش شد"
+            if (enabled) "بیدارباش بی‌صدا «هی آرسین» فعال شد (۰ صدای دینگ‌دینگ!) ✓"
+            else "بیدارباش صوتی خاموش شد"
         )
+    }
+
+    fun trainSilentWakeWord() {
+        if (_state.value.assistantTrainingInProgress) return
+        _state.update {
+            it.copy(
+                assistantTrainingInProgress = true,
+                assistantTranscript = "بگویید: «هی آرسین» یا «Hey Arsin»...",
+                assistantReply = "در حال ضبط الگوی صوتی شخصی شما (۱.۵ ثانیه)..."
+            )
+        }
+        voiceEngine.recordWakeWordTemplate { csv, msg ->
+            scope.launch {
+                val ok = !csv.isNullOrBlank()
+                if (ok) {
+                    prefs.wakeTemplateCsv = csv!!
+                    prefs.wakeWordEnabled = true
+                }
+                _state.update {
+                    it.copy(
+                        assistantTrainingInProgress = false,
+                        assistantWakeTrained = ok || it.assistantWakeTrained,
+                        assistantWakeWordEnabled = if (ok) true else it.assistantWakeWordEnabled,
+                        assistantTranscript = if (ok) "الگوی صوتی «هی آرسین» ثبت شد ✓" else "",
+                        assistantReply = msg
+                    )
+                }
+                if (ok) voiceEngine.setAlwaysOnWakeEnabled(true, _state.value.persian)
+                showToast(msg)
+            }
+        }
     }
 
     fun startVoiceAssistant() {
@@ -1705,8 +1990,14 @@ class DashViewModel(private val appContext: Context) {
     private fun executeVoiceIntent(intent: VoiceIntent, fa: Boolean): String = when (intent) {
         is VoiceIntent.Directions -> {
             openApp(DashAppId.NAV)
-            searchPlaces(intent.place)
-            if (fa) "در حال مسیریابی به ${intent.place}" else "Searching route to ${intent.place}"
+            val q = intent.place
+            scope.launch(Dispatchers.IO) {
+                val g = _state.value.gps
+                val results = NavigationRemoteApi.searchPlaces(q, g.lat, g.lon)
+                _state.update { it.copy(searchResults = results, navSearching = false) }
+                results.firstOrNull()?.let { top -> startRouteTo(top) }
+            }
+            if (fa) "در حال ترسیم مسیر خیابانی به $q" else "Calculating road route to $q"
         }
         VoiceIntent.EndRoute -> {
             cancelRoute()

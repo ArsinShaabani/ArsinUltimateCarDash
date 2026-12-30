@@ -12,8 +12,8 @@ android {
         applicationId = "ir.arsin.ultimatecardash"
         minSdk = 26 // Android 8.0 Oreo — wide compatibility with Chinese aftermarket head units
         targetSdk = 35
-        versionCode = 211
-        versionName = "2.1.1"
+        versionCode = 300
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -99,18 +99,20 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // MapLibre Native Android (offline PMTiles/MBTiles + OpenFreeMap vector maps, API 26+)
-    implementation("org.maplibre.gl:android-sdk:11.8.0")
+    // OSMDroid Native Hardware-Accelerated Map Engine (zero native GL SIGSEGV on Android 8+ head units, offline SQLite cache, HD Dark & Persian OSM tiles!)
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
-    // Media3 ExoPlayer (hardware-accelerated music & video on Chinese Android SoCs)
+    // Media3 ExoPlayer (hardware-accelerated music, video & live HLS/MP3 radio streams)
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
 
-    // CameraX (rear/front/USB cameras on API 26+)
+    // CameraX (rear/front/USB cameras + REAL MP4 Loop Dashcam VideoCapture on API 26+)
     implementation("androidx.camera:camera-core:1.4.0")
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
+    implementation("androidx.camera:camera-video:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
 
     // ZXing Core (pure-Java ISO QR Code generator for 1-scan iPhone AirPlay/Cast pairing, ~400KB)
@@ -118,6 +120,7 @@ dependencies {
 
     // Unit testing
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

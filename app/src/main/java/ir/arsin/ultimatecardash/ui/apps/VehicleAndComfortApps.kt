@@ -180,55 +180,69 @@ private fun ZoneCard(
 fun PhoneApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     var dialNumber by remember { mutableStateOf("") }
+    var searchContact by remember { mutableStateOf("") }
+    val filteredContacts = remember(state.contacts, searchContact) {
+        val q = searchContact.trim().lowercase()
+        if (q.isBlank()) state.contacts
+        else state.contacts.filter { it.name.lowercase().contains(q) || it.number.contains(q) }
+    }
 
     Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Contacts + Native Head Unit Bluetooth Phone Bridge
-        DashCard(modifier = Modifier.weight(1.1f).fillMaxHeight(), radius = 24.dp) {
-            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Real Device Contacts + Roadside Emergency + Native Head Unit Bluetooth Phone Bridge
+        DashCard(modifier = Modifier.weight(1.1f).fillMaxHeight(), radius = 24.dp, topAccentBar = p.acc) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Contacts & Favorites", "مخاطبین و تماس سریع"), color = p.tx, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    DashActionButton(
-                        label = tr("Native MCU BT Phone", "بلوتوث داخلی مانیتور"),
-                        icon = Icons.Rounded.Bluetooth,
-                        accent = true,
-                        height = 40.dp,
-                        onClick = { vm.launchNativePhone() }
-                    )
-                }
-
-                if (state.inCallName != null) {
-                    DashCard(backgroundColor = p.acc, borderColor = p.acc, radius = 18.dp) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(state.inCallName, color = p.onAcc, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("Active Call · ${state.inCallSeconds}s", color = p.onAcc.copy(alpha = 0.85f), fontSize = 12.sp)
-                            }
-                            DashActionButton(label = tr("Hang Up", "قطع تماس"), icon = Icons.Rounded.CallEnd, danger = true, height = 40.dp, onClick = { vm.endPhoneCall() })
-                        }
+                    Column {
+                        Text(tr("Phone & Contacts", "تلفن و مخاطبین واقعی"), color = p.tx, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (state.contactsLoadedFromDevice) "${state.contacts.size} مخاطب از گوشی همگام شد ✓"
+                            else "شماره‌های امداد + برای مخاطبین گوشی مجوز Contacts بدهید",
+                            color = if (state.contactsLoadedFromDevice) p.acc else p.tx2,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DashActionButton(
+                            label = "بروزرسانی",
+                            height = 38.dp,
+                            onClick = { vm.refreshDeviceContacts() }
+                        )
+                        DashActionButton(
+                            label = tr("MCU BT", "بلوتوث مانیتور"),
+                            icon = Icons.Rounded.Bluetooth,
+                            accent = true,
+                            height = 38.dp,
+                            onClick = { vm.launchNativePhone() }
+                        )
                     }
                 }
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.contacts) { ct ->
+                OutlinedTextField(
+                    value = searchContact,
+                    onValueChange = { searchContact = it },
+                    placeholder = { Text("جستجوی نام یا شماره مخاطب...", color = p.tx2, fontSize = 12.sp) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
+                    items(filteredContacts) { ct ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(p.track)
                                 .clickable { vm.startPhoneCall(ct.name, ct.number) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(ct.name, color = p.tx, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ct.name, color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text(ct.number, color = p.tx2, fontSize = 12.sp)
                             }
                             Icon(Icons.Rounded.Call, null, tint = p.acc)
@@ -238,7 +252,7 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
             }
         }
 
-        // Automotive Large-Button Keypad
+        // Automotive Large-Button Keypad (dials REAL Android Phone / BT HFP!)
         DashCard(modifier = Modifier.weight(0.9f).fillMaxHeight(), radius = 24.dp) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -246,7 +260,7 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = dialNumber.ifBlank { tr("Enter Number", "شماره‌گیری") },
+                    text = dialNumber.ifBlank { tr("Enter Number", "شماره‌گیری واقعی") },
                     style = tabularNumberStyle(22f, FontWeight.Bold, if (dialNumber.isBlank()) p.tx2 else p.tx)
                 )
                 val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("*", "0", "⌫"))
@@ -271,7 +285,7 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
                     }
                 }
                 DashActionButton(
-                    label = tr("Dial", "برقراری تماس"),
+                    label = tr("Dial", "برقراری تماس واقعی"),
                     icon = Icons.Rounded.Call,
                     accent = true,
                     modifier = Modifier.fillMaxWidth(),

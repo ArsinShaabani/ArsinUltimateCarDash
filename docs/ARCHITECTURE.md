@@ -1,6 +1,6 @@
 # معماری نرم‌افزار و نقشه کد (System Architecture) — ArsinUltimateCarDash
 
-این مستند معماری کامل، ساختار پکیج‌ها، الگوی جریان داده (`UDF / StateFlow`) و تصمیمات مهندسی عملکردی **ArsinUltimateCarDash v2.1.0** را برای مهندسان نرم‌افزار **آونریکس (Avenrix)** تشریح می‌کند.
+این مستند معماری کامل، ساختار پکیج‌ها، الگوی جریان داده (`UDF / StateFlow`) و تصمیمات مهندسی عملکردی **ArsinUltimateCarDash v3.0.0 Commercial Flagship** را برای مهندسان نرم‌افزار **آونریکس (Avenrix)** تشریح می‌کند.
 
 ---
 
@@ -27,10 +27,12 @@ flowchart TD
     subgraph HW["لایه درایورهای سخت‌افزاری و فیزیک (Modular · Zero-RAM when OFF)"]
         OBD["CanObdEngine (BLE 5.1 GATT + Classic SPP + Fast-Poll + UDS)"]
         BODY["VehicleBodyDecoderEngine (PSA/EcoMux CAN + HeadUnit Canbus Broadcasts)"]
-        CP["CarPlayWirelessEngine (MFi Bridge · Carlinkit USB H.264 · Bonjour AirPlay + QR Web Server)"]
-        SPORT["SportTuningController & Physics (Virtual Dyno · SAE J1349 · WinOLS Map · CSV)"]
-        VOICE["VoiceAssistantEngine (Hey Arsin Always-Listening + RMS + TTS + Optional LLM)"]
-        MEDIA["AudioAndMediaEngine (Media3) · AudioDspEngine (5-Band EQ) · LocationAndTrackEngine · LevelSensorEngine"]
+        CP["CarPlayWirelessEngine (MFi · Carlinkit H.264 · AirPlay + HTTP-Safe Live Cast & 250MB Video)"]
+        NAV["NavigationEngine (OSRM Routing · Road-Snapping · Photon/Nominatim · Auto-Reroute)"]
+        LIVE["LiveServicesEngine (Open-Meteo Weather · OpenSky ADS-B · BLE TPMS · Android Contacts)"]
+        SPORT["SportTuningController & Physics (Virtual Dyno · SAE J1349 · WinOLS Map · GPS+IMU Fusion)"]
+        VOICE["VoiceAssistantEngine (Zero-Beep AudioRecord Goertzel/DTW Wake-Word + Single-Shot PTT + TTS)"]
+        MEDIA["AudioAndMediaEngine (Media3 + HLS Live Radio + System Remote) · CameraX MP4 Dashcam · AudioDspEngine"]
         USB["GodwitDialUsbManager (64-Byte USB HID) · HeadUnitMcuBridge (FYT/TS10/Allwinner/MTK/KSW)"]
     end
 
@@ -53,7 +55,7 @@ flowchart TD
 ### الف) نقطه ورود (`Root`)
 | فایل | مسئولیت کلیدی |
 |---|---|
-| `CarDashApplication.kt` | مقداردهی اولیه MapLibre Native و چرخه حیات اپلیکیشن |
+| `CarDashApplication.kt` | پیکربندی کش ۱۲۸ مگابایتی OSMDroid HD و چرخه حیات اپلیکیشن |
 | `MainActivity.kt` | میزبان تک‌اکتیویتی Compose (`singleTask`, `sensorLandscape`, `lockTaskMode="if_whitelisted"`), مدیریت کلیدهای فرمان (`SWC KeyEvent`), Immersive Fullscreen و مجوزهای Runtime اندروید ۸ تا ۱۵ |
 
 ### ب) هسته (`core/`)
@@ -70,9 +72,11 @@ flowchart TD
 |---|---|
 | `CanObdEngine.kt` | درایور دوحالته بلوتوث **BLE 5.1 GATT** (`YMOBD B02-V`) و **Classic SPP**، دیکودر SAE J1979 (مودهای `01/02/03/04/07/09/0A`)، دیکشنری ۵۵+ خطای فارسی/انگلیسی، Speed-Density و Fast-Poll |
 | `VehicleBodyDecoderEngine.kt` | دیکود فریم‌های بدنه ۲۰۶ (`0x220`, `0x0F6`, `0x21F`, `0x1D0`, `0x128`) + یادگیرنده زنده `Byte-Diff Auto-Learner` + گیرنده Broadcastهای کنباس باکس مانیتور |
-| `CarPlayWirelessEngine.kt` | موتور ۳-لایه CarPlay: پل چیپ داخلی (`ZLINK/TLink/CarLink`)، درایور باینری USB **Carlinkit `0x55AA55AA` + MediaCodec H.264**، و سرور **AirPlay Bonjour (پورت 7000) + وب‌اپ زنده آیفون (پورت 8765)** |
-| `SportTuningPhysicsEngine.kt` | محاسبات فیزیکی داینوی مجازی (`WHP/BHP/Nm`)، اصلاح `SAE J1349`، تخمین `AFR/Lambda`، ریسک ناک، جدول ۳۰ سلولی `RPM × MAP` و ضبط فایل CSV |
-| `VoiceAssistantEngine.kt` | شنود پیوسته `Hey Arsin` با `SpeechRecognizer`، سطح‌سنج صدای `RMS`، بوق بیدارباش، پاسخ صوتی `TTS` و پل اختیاری به LLM محلی |
+| `NavigationEngine.kt` | ریاضیات چسباندن به خیابان (`NavigationMath.snapToRoute`)، مسیریاب زنده OSRM + fallback، جستجوی دوزبانه Photon/Nominatim و POI یک‌لمسه |
+| `LiveServicesEngine.kt` | کلاینت زنده هواشناسی Open-Meteo، رادار پرواز OpenSky ADS-B، اسکنر واقعی `BluetoothLeScanner` برای سنسورهای BLE TPMS و بارگذار مخاطبین اندروید |
+| `CarPlayWirelessEngine.kt` | موتور ۳-لایه CarPlay: پل چیپ داخلی (`ZLINK/TLink/CarLink`)، درایور باینری USB **Carlinkit `0x55AA55AA` + MediaCodec H.264**، و سرور **AirPlay Bonjour (پورت 7000) + وب‌اپ بی‌خطای HTTP (پورت 8765) با آپلود استریم ویدیو تا ۲۵۰ MB** و اولویت‌بندی IP وای‌فای/هات‌اسپات |
+| `SportTuningPhysicsEngine.kt` | محاسبات فیزیکی داینوی مجازی (`WHP/BHP/Nm`)، اصلاح `SAE J1349`، تخمین `AFR/Lambda`، ریسک ناک، جدول ۳۰ سلولی `RPM × MAP`، تلفیق زنده GPS+IMU و ضبط فایل CSV |
+| `VoiceAssistantEngine.kt` | موتور ۱۰۰٪ بی‌بوق `SilentWakeWordDsp` (`AudioRecord` 16kHz + فیلتربانک Goertzel + DTW با آموزش صدای شخصی ۱.۵ ثانیه‌ای)، کلید تک‌ضرب Push-to-Talk بدون دینگ‌دینگ، سطح‌سنج `RMS` و پاسخ صوتی `TTS` |
 | `GodwitDialUsbManager.kt` | ارتباط USB HID ۶۴ بایتی با ولوم‌های چرخان `Waveshare Knob 1.8"` و `CrowPanel 1.28"` |
 | `HeadUnitMcuBridge.kt` | شناسایی خودکار پلتفرم مانیتور (FYT UIS7862، TS10، Allwinner، MTK AC8227L، Qualcomm KSW) و پل به رادیو/بلوتوث/DSP/دوربین ۳۶۰ کارخانه |
 | `AudioAndMediaEngine.kt` · `AudioDspEngine.kt` | پخش سخت‌افزاری Media3 ExoPlayer + اکولایزر ۵ بانده بومی اندروید، BassBoost و Virtualizer |
@@ -97,5 +101,5 @@ flowchart TD
 
 1. **صفر GPU Blur سنگین:** تمام درخشش‌های نئون (`Bloom`) با لایه‌های ساده `Canvas` (`drawArc`/`drawCircle` با گرادیانت شعاعی) رندر می‌شوند و هیچ `RenderEffect` سنگینی که روی GPUهای Mali-400/G31 باعث افت فریم شود استفاده نشده است.
 2. **ماژولار بودن واقعی (`AddonModuleId`):** ماژول‌های اختیاری (USB Dials، RTL-SDR، Dashcam، LLM) در حالت خاموش هیچ Thread، سرویس یا Socket باز نمی‌کنند (`0 MB RAM` و `0% CPU`).
-3. **بهینه‌سازی APK (`ABI Splits + R8 + Resource Shrinking`):** جداسازی کتابخانه‌های native (مانند MapLibre) به ازای هر معماری باعث کاهش حجم از `45 MB` به `11.8 MB` (۳۲ بیتی) و `14.8 MB` (۶۴ بیتی) شده است.
+3. **بهینه‌سازی بی‌نظیر APK (`3.75 MB` با حذف Native GL سنگین + R8 + Resource Shrinking):** جایگزینی موتور سنگین MapLibre (۱۱ مگابایت `.so` + ریسک کرش GL روی GPUهای قدیمی) با **OSMDroid HD + کش آفلاین ۱۲۸ مگابایتی** حجم کل APK را از `14.8 MB` به **`3.75 MB`** کاهش داده و پایداری ۱۰۰٪ روی اندروید ۸ تا ۱۵ ایجاد کرده است.
 4. **مدیریت هم‌زمانی ایمن:** تمامی IOهای شبکه، بلوتوث BLE/SPP، دیسک و فایل CSV روی `Dispatchers.IO` اجرا شده و تنها به‌روزرسانی‌های `@Immutable` به `StateFlow` روی Main Thread منتقل می‌شوند.

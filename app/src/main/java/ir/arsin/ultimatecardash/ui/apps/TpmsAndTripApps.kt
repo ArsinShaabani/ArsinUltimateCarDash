@@ -31,17 +31,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.arsin.ultimatecardash.core.DashUiState
@@ -75,14 +79,21 @@ fun TpmsAndHealthApp(state: DashUiState, vm: DashViewModel) {
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(tr("TPMS Tire Monitor", "فشار و دمای ۴ لاستیک"), color = p.tx, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(tr("Optional BLE Sensors · Alert < ${tpms.lowPsiThreshold.toInt()} PSI", "سنسور اختیاری BLE · هشدار کم‌بادی"), color = p.tx2, fontSize = 11.sp)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Text(
+                                text = tpms.lastBleMessage.replace("BLE TPMS", "\u2066BLE TPMS\u2069"),
+                                color = p.tx2,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DashPill(if (tpms.useBarUnit) "BAR" else "PSI", p.track, p.acc, onClick = { vm.toggleTpmsUnit() })
                         DashPill(
-                            text = if (tpms.bleScanning) tr("Scanning...", "جستجو...") else tr("Pair BLE", "اتصال BLE"),
+                            text = if (tpms.bleScanning) tr("Scanning...", "جستجوی BLE...") else tr("Scan Real BLE", "اسکن سنسور BLE"),
                             backgroundColor = p.accSoft,
                             foregroundColor = p.acc,
                             icon = Icons.AutoMirrored.Rounded.BluetoothSearching,
@@ -91,68 +102,107 @@ fun TpmsAndHealthApp(state: DashUiState, vm: DashViewModel) {
                     }
                 }
 
-                // 4 Tire Pods surrounding glowing minimalist top-down car silhouette
+                // 4 Tire Pods surrounding glowing minimalist top-down car silhouette (Tap +/- to log checked tire pressure!)
                 Row(
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(verticalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        TirePod(tpms.tires[0], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa)
-                        TirePod(tpms.tires[2], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa)
+                        TirePod(tpms.tires[0], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa, { vm.adjustManualTirePsi(0, -0.5f) }, { vm.adjustManualTirePsi(0, +0.5f) })
+                        TirePod(tpms.tires[2], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa, { vm.adjustManualTirePsi(2, -0.5f) }, { vm.adjustManualTirePsi(2, +0.5f) })
                     }
 
-                    // Minimalist glowing car chassis silhouette
-                    Canvas(modifier = Modifier.width(96.dp).fillMaxHeight().padding(vertical = 12.dp)) {
+                    // Sculpted automotive top-down chassis silhouette with glowing wheels, glass & lights
+                    Canvas(modifier = Modifier.width(136.dp).height(272.dp).padding(horizontal = 4.dp)) {
                         val w = size.width
                         val h = size.height
-                        drawRoundRect(
-                            color = p.acc.copy(alpha = 0.14f),
-                            topLeft = Offset(w * 0.16f, h * 0.06f),
-                            size = Size(w * 0.68f, h * 0.88f),
-                            cornerRadius = CornerRadius(28f, 28f)
-                        )
-                        drawRoundRect(
-                            color = p.acc,
-                            topLeft = Offset(w * 0.16f, h * 0.06f),
-                            size = Size(w * 0.68f, h * 0.88f),
-                            cornerRadius = CornerRadius(28f, 28f),
-                            style = Stroke(width = 3f)
-                        )
-                        // Windshield & rear glass
-                        drawRoundRect(
-                            color = p.cool.copy(alpha = 0.35f),
-                            topLeft = Offset(w * 0.24f, h * 0.24f),
-                            size = Size(w * 0.52f, h * 0.16f),
-                            cornerRadius = CornerRadius(10f, 10f)
-                        )
-                        drawRoundRect(
-                            color = p.cool.copy(alpha = 0.25f),
-                            topLeft = Offset(w * 0.26f, h * 0.64f),
-                            size = Size(w * 0.48f, h * 0.13f),
-                            cornerRadius = CornerRadius(8f, 8f)
-                        )
-                        // 4 tire indicators
+
+                        // 4 Wheel Pods protruding cleanly from wheel arches
                         val wheelPositions = listOf(
-                            Offset(w * 0.04f, h * 0.18f),
-                            Offset(w * 0.86f, h * 0.18f),
-                            Offset(w * 0.04f, h * 0.68f),
-                            Offset(w * 0.86f, h * 0.68f)
+                            Offset(w * 0.04f, h * 0.17f),
+                            Offset(w * 0.84f, h * 0.17f),
+                            Offset(w * 0.04f, h * 0.67f),
+                            Offset(w * 0.84f, h * 0.67f)
                         )
                         wheelPositions.forEachIndexed { idx, off ->
                             val ok = tpms.tires[idx].psi >= tpms.lowPsiThreshold
+                            val wc = if (ok) p.acc else p.heat
                             drawRoundRect(
-                                color = if (ok) p.acc else p.heat,
+                                color = wc.copy(alpha = 0.25f),
+                                topLeft = Offset(off.x - 3f, off.y - 3f),
+                                size = Size(w * 0.12f + 6f, h * 0.16f + 6f),
+                                cornerRadius = CornerRadius(10f, 10f)
+                            )
+                            drawRoundRect(
+                                color = wc,
                                 topLeft = off,
-                                size = Size(w * 0.10f, h * 0.16f),
-                                cornerRadius = CornerRadius(5f, 5f)
+                                size = Size(w * 0.12f, h * 0.16f),
+                                cornerRadius = CornerRadius(7f, 7f)
                             )
                         }
+
+                        // Sculpted aerodynamic body contour
+                        val bodyPath = Path().apply {
+                            moveTo(w * 0.30f, h * 0.04f)
+                            cubicTo(w * 0.44f, h * 0.015f, w * 0.56f, h * 0.015f, w * 0.70f, h * 0.04f)
+                            cubicTo(w * 0.82f, h * 0.08f, w * 0.85f, h * 0.16f, w * 0.85f, h * 0.28f)
+                            lineTo(w * 0.85f, h * 0.74f)
+                            cubicTo(w * 0.85f, h * 0.87f, w * 0.80f, h * 0.94f, w * 0.68f, h * 0.965f)
+                            cubicTo(w * 0.56f, h * 0.985f, w * 0.44f, h * 0.985f, w * 0.32f, h * 0.965f)
+                            cubicTo(w * 0.20f, h * 0.94f, w * 0.15f, h * 0.87f, w * 0.15f, h * 0.74f)
+                            lineTo(w * 0.15f, h * 0.28f)
+                            cubicTo(w * 0.15f, h * 0.16f, w * 0.18f, h * 0.08f, w * 0.30f, h * 0.04f)
+                            close()
+                        }
+                        drawPath(
+                            path = bodyPath,
+                            brush = Brush.verticalGradient(
+                                listOf(p.acc.copy(alpha = 0.20f), p.cool.copy(alpha = 0.10f), p.acc.copy(alpha = 0.16f))
+                            )
+                        )
+                        drawPath(bodyPath, color = p.acc, style = Stroke(width = 3f))
+
+                        // Side mirrors
+                        drawRoundRect(p.acc.copy(alpha = 0.85f), Offset(w * 0.08f, h * 0.30f), Size(w * 0.08f, h * 0.045f), CornerRadius(6f, 6f))
+                        drawRoundRect(p.acc.copy(alpha = 0.85f), Offset(w * 0.84f, h * 0.30f), Size(w * 0.08f, h * 0.045f), CornerRadius(6f, 6f))
+
+                        // Swept front windshield
+                        val frontGlass = Path().apply {
+                            moveTo(w * 0.24f, h * 0.27f)
+                            quadraticTo(w * 0.50f, h * 0.21f, w * 0.76f, h * 0.27f)
+                            lineTo(w * 0.71f, h * 0.41f)
+                            quadraticTo(w * 0.50f, h * 0.38f, w * 0.29f, h * 0.41f)
+                            close()
+                        }
+                        drawPath(frontGlass, color = p.cool.copy(alpha = 0.42f))
+                        drawPath(frontGlass, color = p.cool.copy(alpha = 0.85f), style = Stroke(width = 1.6f))
+
+                        // Panoramic roof & rear hatch glass
+                        drawRoundRect(
+                            color = p.bg.copy(alpha = 0.45f),
+                            topLeft = Offset(w * 0.29f, h * 0.44f),
+                            size = Size(w * 0.42f, h * 0.22f),
+                            cornerRadius = CornerRadius(14f, 14f)
+                        )
+                        val rearGlass = Path().apply {
+                            moveTo(w * 0.29f, h * 0.69f)
+                            lineTo(w * 0.71f, h * 0.69f)
+                            lineTo(w * 0.75f, h * 0.82f)
+                            quadraticTo(w * 0.50f, h * 0.86f, w * 0.25f, h * 0.82f)
+                            close()
+                        }
+                        drawPath(rearGlass, color = p.cool.copy(alpha = 0.30f))
+
+                        // LED Headlight & Taillight signatures
+                        drawLine(Color(0xFFCCFBF1), Offset(w * 0.22f, h * 0.08f), Offset(w * 0.36f, h * 0.055f), strokeWidth = 3.5f, cap = StrokeCap.Round)
+                        drawLine(Color(0xFFCCFBF1), Offset(w * 0.78f, h * 0.08f), Offset(w * 0.64f, h * 0.055f), strokeWidth = 3.5f, cap = StrokeCap.Round)
+                        drawLine(p.heat.copy(alpha = 0.9f), Offset(w * 0.25f, h * 0.94f), Offset(w * 0.75f, h * 0.94f), strokeWidth = 3.2f, cap = StrokeCap.Round)
                     }
 
                     Column(verticalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        TirePod(tpms.tires[1], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa)
-                        TirePod(tpms.tires[3], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa)
+                        TirePod(tpms.tires[1], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa, { vm.adjustManualTirePsi(1, -0.5f) }, { vm.adjustManualTirePsi(1, +0.5f) })
+                        TirePod(tpms.tires[3], tpms.useBarUnit, tpms.lowPsiThreshold, tpms.highTempThresholdC, fa, { vm.adjustManualTirePsi(3, -0.5f) }, { vm.adjustManualTirePsi(3, +0.5f) })
                     }
                 }
             }
@@ -243,7 +293,15 @@ fun TpmsAndHealthApp(state: DashUiState, vm: DashViewModel) {
 }
 
 @Composable
-private fun TirePod(tire: TireReading, useBar: Boolean, lowPsi: Float, highTemp: Int, fa: Boolean) {
+private fun TirePod(
+    tire: TireReading,
+    useBar: Boolean,
+    lowPsi: Float,
+    highTemp: Int,
+    fa: Boolean,
+    onDecPsi: () -> Unit,
+    onIncPsi: () -> Unit
+) {
     val p = LocalDashPalette.current
     val ok = tire.psi >= lowPsi && tire.tempC < highTemp
     val col = if (ok) p.acc else p.heat
@@ -254,10 +312,19 @@ private fun TirePod(tire: TireReading, useBar: Boolean, lowPsi: Float, highTemp:
         radius = 16.dp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (fa) tire.labelFa else tire.labelEn, color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text(valueStr, style = tabularNumberStyle(20f, FontWeight.ExtraBold, col))
-            Text("${tire.tempC}°C · Bat ${tire.batteryPct}%", color = p.tx2, fontSize = 11.sp)
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (fa) tire.labelFa else tire.labelEn, color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(if (tire.sensorBound) "LIVE BLE" else "MANUAL", color = if (tire.sensorBound) p.acc else p.tx2, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(valueStr, style = tabularNumberStyle(19f, FontWeight.ExtraBold, col))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("${tire.tempC}°C", color = p.tx2, fontSize = 10.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("−", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(p.card).clickable { onDecPsi() }.padding(horizontal = 7.dp, vertical = 1.dp))
+                    Text("+", color = p.acc, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(p.card).clickable { onIncPsi() }.padding(horizontal = 7.dp, vertical = 1.dp))
+                }
+            }
         }
     }
 }

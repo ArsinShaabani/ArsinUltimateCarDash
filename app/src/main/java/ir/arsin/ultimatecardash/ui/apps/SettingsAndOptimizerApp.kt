@@ -535,18 +535,28 @@ private fun VoiceAndMapsTab(state: DashUiState, vm: DashViewModel) {
         DashCard(radius = 18.dp, topAccentBar = if (state.assistantWakeActive) p.acc else p.cool) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingSwitchRow(
-                    title = tr("Always-Listening \"Hey Arsin\" / \"هی آرسین\" Wake Word", "شنود پیوسته کلمه بیدارباش «Hey Arsin / هی آرسین»"),
+                    title = tr("Zero-Beep Offline \"Hey Arsin\" Wake Word (AudioRecord DSP)", "بیدارباش بی‌صدا «هی آرسین» (آفلاین · ۰ صدای دینگ‌دینگ)"),
                     checked = state.assistantWakeWordEnabled
                 ) { vm.setHeyArsinWakeWordEnabled(it) }
                 Text(
-                    text = if (state.assistantWakeActive) "میکروفون در حال گوش دادن به «Hey Arsin» یا «هی آرسین» است ✓"
-                    else "با صدا زدن «Hey Arsin» یا «هی آرسین» جواب می‌دهد و فرمان‌ها را اجرا می‌کند (مثال: هی آرسین حالت اسپرت / وضعیت ماشین / خطایابی کن / کارپلی).",
+                    text = when {
+                        state.assistantWakeActive -> "موتور آفلاین AudioRecord DSP فعال است (بدون هیچ صدای دینگ‌دینگ اندروید ✓)"
+                        state.assistantWakeTrained -> "الگوی صوتی شخصی شما ذخیره شده — سوییچ بالا را روشن کنید تا بی‌صدا گوش دهد."
+                        else -> "ابتدا ۱.۵ ثانیه صدای «هی آرسین» را ضبط کنید تا بدون هیچ صدای دینگ‌دینگ اندروید در پس‌زمینه عمل کند (دکمه میکروفون همیشه فوری کار می‌کند)."
+                    },
                     color = if (state.assistantWakeActive) p.acc else p.tx2,
                     fontSize = 11.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DashActionButton(label = tr("Talk to Arsin Now", "صحبت با آرسین"), icon = Icons.Rounded.Mic, accent = true, height = 40.dp, onClick = { vm.startVoiceAssistant() })
-                    DashActionButton(label = tr("Test \"Car Status\"", "تست «وضعیت ماشین»"), height = 40.dp, onClick = { vm.submitVoiceText("هی آرسین وضعیت ماشین") })
+                    DashActionButton(
+                        label = if (state.assistantTrainingInProgress) "در حال ضبط..." else if (state.assistantWakeTrained) "بازآموزش صدا ✓" else "ضبط «هی آرسین» (۱.۵ث)",
+                        icon = Icons.Rounded.Mic,
+                        accent = !state.assistantWakeTrained,
+                        height = 40.dp,
+                        onClick = { vm.trainSilentWakeWord() }
+                    )
+                    DashActionButton(label = tr("Talk to Arsin Now", "صحبت با آرسین"), icon = Icons.Rounded.Mic, accent = state.assistantWakeTrained, height = 40.dp, onClick = { vm.startVoiceAssistant() })
+                    DashActionButton(label = tr("Test \"Car Status\"", "تست وضعیت"), height = 40.dp, onClick = { vm.submitVoiceText("هی آرسین وضعیت ماشین") })
                 }
             }
         }

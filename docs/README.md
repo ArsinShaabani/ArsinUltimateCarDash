@@ -16,11 +16,11 @@
 
 ---
 
-## خلاصه وضعیت فعلی محصول (`v2.1.0 Ultimate Edition`)
+## خلاصه وضعیت فعلی محصول (`v3.0.0 Commercial Flagship Edition`)
 
-- **پلتفرم هدف:** مانیتورهای افترمارکت اندرویدی خودرو (`Android 8.0 Oreo / API 26` تا `Android 15 / API 35`) — سازگار با معماری‌های `arm64-v8a`، `armeabi-v7a` و `x86_64`.
-- **حجم خروجی بهینه (R8 Minified):** فقط **`11.8 MB`** (نسخه ۳۲ بیتی اقتصادی) و **`14.8 MB`** (نسخه ۶۴ بیتی پیشنهادی) برای کل مجموعه **۲۸ اپلیکیشن خودرویی**.
-- **تست و تحویل پیوسته (CI/CD):** تست‌های واحد خودکار JVM (دیکودرهای OBD/DTC، بدنه CAN، پروتکل HID ولوم، پروتکل باینری Carlinkit، موتور فیزیک داینو، کلمه بیدارباش «هی آرسین» و مقایسه‌گر نسخه OTA) + ساخت و انتشار خودکار ریلیز در **GitHub Actions**.
+- **پلتفرم هدف:** مانیتورهای افترمارکت اندرویدی خودرو (`Android 8.0 Oreo / API 26` تا `Android 15 / API 35`) و گوشی‌های اندرویدی — سازگار با معماری‌های `arm64-v8a`، `armeabi-v7a` و `x86_64`.
+- **حجم خروجی فوق‌سبک (R8 Minified):** فقط **`3.74 MB`** (نسخه ۳۲ بیتی اقتصادی) و **`3.75 MB`** (نسخه ۶۴ بیتی پیشنهادی) برای کل مجموعه **۲۸ اپلیکیشن ۱۰۰٪ واقعی خودرویی** (بدون کتابخانه‌های سنگین Native GL!).
+- **تست و تحویل پیوسته (CI/CD):** مجموعه **۱۶ تست واحد خودکار JVM** (مسیریاب OSRM و Road-Snapping، موتور صوتی بی‌بوق Goertzel/DTW، هواشناسی Open-Meteo، نگین‌های ۳۶۰ درجه ولوم، دیکودرهای OBD/DTC، بدنه CAN، پروتکل HID ولوم، پروتکل باینری Carlinkit، موتور فیزیک داینو، سپر ایمنی MCU و مقایسه‌گر OTA) + ساخت و انتشار خودکار ریلیز در **GitHub Actions**.
 - **بروزرسانی درون‌برنامه‌ای (OTA):** امضای یکپارچه (`app/arsin-release.keystore`) جهت نصب روان و مستقیم آپدیت‌های جدید روی نسخه قبلی با حفظ کامل تنظیمات کاربر.
 
 ---
@@ -28,10 +28,11 @@
 ## گالری تصاویر زنده اجراشده روی امولاتور `1280×720`
 
 تمام تصاویر در مسیر [`docs/images/`](images/) نگهداری می‌شوند و مستقیماً از اجرای زنده اپلیکیشن ثبت شده‌اند:
-- داشبورد اصلی با ولوم‌های CNC: [real_home_cockpit.png](images/real_home_cockpit.png)
+- داشبورد اصلی با ولوم‌های ۲۴-نگینه و مینی‌مپ زنده مسیر: [real_home_cockpit.png](images/real_home_cockpit.png)
+- مسیریاب واقعی خیابان‌به‌خیابان فارسی تهران (OSRM): [real_nav_tehran_route.png](images/real_nav_tehran_route.png)
+- استریم زنده بی‌خطای تصویر روی Live Cast Studio: [real_livecast_received.png](images/real_livecast_received.png)
+- دستیار صوتی بی‌بوق `Hey Arsin` (آموزش صدای DSP): [real_hey_arsin.png](images/real_hey_arsin.png)
+- هواشناسی زنده GPS (Open-Meteo): [real_weather_live.png](images/real_weather_live.png) · رادیو اینترنتی زنده: [real_radio_live.png](images/real_radio_live.png) · TPMS بلوتوث واقعی: [real_tpms_live.png](images/real_tpms_live.png)
 - دیاگ تخصصی کاملاً فارسی و انتخابگر ۲۰۶: [real_diag_bt_cars.png](images/real_diag_bt_cars.png) · [real_diag_params.png](images/real_diag_params.png)
-- دیکودر زنده بدنه ۲۰۶ (درب‌ها، صندوق، کولر و فرمان): [real_diag_body206_open.png](images/real_diag_body206_open.png)
-- پنجره ایمنی دو مرحله‌ای حالت ویرایش دیاگ: [real_diag_edit_confirm.png](images/real_diag_edit_confirm.png)
-- مرکز کارپلی بی‌سیم و AirPlay Pro با QR Code: [real_carplay_hub.png](images/real_carplay_hub.png)
+- دیکودر زنده بدنه ۲۰۶ (درب‌ها، صندوق، کولر و فرمان): [real_diag_body206_open.png](images/real_diag_body206_open.png) · پنجره ایمنی ویرایش: [real_diag_edit_confirm.png](images/real_diag_edit_confirm.png)
 - داینوی مجازی و نقشه حرارتی تیونینگ (`SPORT+ TUNED`): [real_sport_dyno.png](images/real_sport_dyno.png) · [real_sport_heatmap.png](images/real_sport_heatmap.png)
-- دستیار صوتی همیشه-شنونده `Hey Arsin`: [real_hey_arsin.png](images/real_hey_arsin.png)

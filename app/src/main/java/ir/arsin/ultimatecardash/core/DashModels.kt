@@ -329,17 +329,19 @@ data class CarPlayHubState(
     val liveCastFrameBytes: ByteArray? = null,
     val liveCastFrameSeq: Int = 0,
     val liveCastVideoUrl: String? = null,
+    val liveCastUploadedVideoPath: String? = null,
+    val liveCastStreamError: String = "",
     val showCarPlaySidebar: Boolean = true,
     val wirelessAutoConnect: Boolean = true,
     val siriListening: Boolean = false,
     val logs: List<String> = listOf(
-        "CarPlay & AirPlay Pro v2.1 آماده — پشتیبانی از چیپ MFi، دانگل Carlinkit H.264، سرویس Bonjour AirPlay و وب‌اپ استریم زنده آیفون"
+        "CarPlay & Live Cast Studio v3.0 آماده — پشتیبانی از چیپ MFi، دانگل Carlinkit H.264، AirPlay Bonjour و ارسال بدون خطای عکس/ویدیو/دوربین"
     )
 )
 
 @Immutable
 data class AppUpdateState(
-    val currentVersion: String = "2.1.0",
+    val currentVersion: String = "3.0.0",
     val latestVersion: String = "",
     val updateAvailable: Boolean = false,
     val checking: Boolean = false,
@@ -607,6 +609,7 @@ data class TpmsAndHealthState(
     val lowPsiThreshold: Float = 28.0f,
     val highTempThresholdC: Int = 65,
     val bleScanning: Boolean = false,
+    val lastBleMessage: String = "آماده اسکن واقعی سنسورهای BLE TPMS یا ثبت دستی فشار باد",
     val dtcCodes: List<DtcFaultCode> = emptyList(),
     val maintenance: List<MaintenanceItem> = listOf(
         MaintenanceItem("oil", "Engine Oil & Filter", "تعویض روغن و فیلتر", 8000, 3450),
@@ -618,21 +621,21 @@ data class TpmsAndHealthState(
 
 @Immutable
 data class TripComputerState(
-    val tripAKm: Float = 142.6f,
-    val tripBKm: Float = 1284.0f,
-    val drivingMinutes: Int = 94,
-    val avgSpeedKmh: Float = 54.2f,
-    val maxSpeedKmh: Float = 112.0f,
-    val elevationGainM: Int = 485,
-    val avgFuelLPer100: Float = 7.8f,
-    val estRangeKm: Int = 460,
-    val speedSparkline: List<Float> = listOf(22f, 45f, 68f, 84f, 92f, 76f, 64f, 88f, 102f, 82f, 58f, 72f)
+    val tripAKm: Float = 0.0f,
+    val tripBKm: Float = 0.0f,
+    val drivingMinutes: Int = 0,
+    val avgSpeedKmh: Float = 0.0f,
+    val maxSpeedKmh: Float = 0.0f,
+    val elevationGainM: Int = 0,
+    val avgFuelLPer100: Float = 7.4f,
+    val estRangeKm: Int = 480,
+    val speedSparkline: List<Float> = emptyList()
 )
 
 @Immutable
 data class SmartAutomationState(
-    val vehicleName: String = "Arsin GT",
-    val autoNightByClock: Boolean = true,
+    val vehicleName: String = "Peugeot 206",
+    val autoNightByClock: Boolean = false,
     val nightStartHour: Int = 19,
     val nightEndHour: Int = 6,
     val speedSensitiveVolume: Boolean = true,
@@ -649,7 +652,45 @@ data class FmStation(
     val callSign: String,
     val genre: String,
     val radioText: String,
-    val signal: Float
+    val signal: Float,
+    val streamUrl: String = ""
+)
+
+@Immutable
+data class HourlyForecast(
+    val hourLabel: String,
+    val tempC: Int,
+    val weatherCode: Int,
+    val precipProbPct: Int
+)
+
+@Immutable
+data class DailyForecast(
+    val dayLabel: String,
+    val minC: Int,
+    val maxC: Int,
+    val weatherCode: Int
+)
+
+@Immutable
+data class WeatherState(
+    val loaded: Boolean = false,
+    val loading: Boolean = false,
+    val locationLabel: String = "Live GPS Weather",
+    val tempC: Float = 22f,
+    val feelsLikeC: Float = 22f,
+    val humidityPct: Int = 0,
+    val windKmh: Float = 0f,
+    val windDirDeg: Int = 0,
+    val pressureHpa: Int = 1013,
+    val uvIndex: Float = 0f,
+    val weatherCode: Int = 0,
+    val conditionEn: String = "Tap Refresh for live GPS forecast",
+    val conditionFa: String = "در حال دریافت آب‌وهوای زنده GPS...",
+    val hourly: List<HourlyForecast> = emptyList(),
+    val daily: List<DailyForecast> = emptyList(),
+    val lastUpdatedLabel: String = "--",
+    val error: String = ""
 )
 
 @Immutable
@@ -705,14 +746,53 @@ data class NavPlaceResult(
 )
 
 @Immutable
+data class RouteStep(
+    val instructionEn: String,
+    val instructionFa: String,
+    val streetName: String,
+    val maneuverType: String, // turn, roundabout, depart, arrive, merge, fork, continue
+    val maneuverModifier: String, // left, right, sharp left, slight right, straight, uturn
+    val distanceMeters: Int,
+    val durationSec: Int,
+    val lat: Double,
+    val lon: Double
+)
+
+@Immutable
+data class SavedPlace(
+    val id: String,
+    val name: String,
+    val category: String, // home, work, favorite
+    val lat: Double,
+    val lon: Double
+)
+
+@Immutable
 data class RouteSummary(
     val destinationName: String,
     val distanceKm: Float,
     val etaMinutes: Int,
     val nextManeuver: String,
+    val nextManeuverFa: String = "",
+    val nextManeuverType: String = "straight",
+    val nextManeuverModifier: String = "straight",
     val nextStreet: String,
     val nextDistMeters: Int,
-    val coordinates: List<Pair<Double, Double>> = emptyList()
+    val coordinates: List<Pair<Double, Double>> = emptyList(),
+    val altCoordinates: List<Pair<Double, Double>> = emptyList(),
+    val steps: List<RouteStep> = emptyList(),
+    val currentStepIndex: Int = 0,
+    val remainingDistanceKm: Float = distanceKm,
+    val remainingEtaMinutes: Int = etaMinutes,
+    val snappedLat: Double = 0.0,
+    val snappedLon: Double = 0.0,
+    val snappedBearingDeg: Float = 0f,
+    val offRouteMeters: Float = 0f,
+    val progressFraction: Float = 0f,
+    val simulationActive: Boolean = false,
+    val simulationSpeedKmh: Float = 54f,
+    val isRealRoadRoute: Boolean = true,
+    val voiceGuidanceEnabled: Boolean = true
 )
 
 @Immutable
@@ -873,8 +953,10 @@ data class DashUiState(
     val toastMessage: String = "",
     val alertMessage: String = "",
     val speedWarningActive: Boolean = false,
-    val assistantWakeWordEnabled: Boolean = true,
+    val assistantWakeWordEnabled: Boolean = false,
     val assistantWakeActive: Boolean = false,
+    val assistantWakeTrained: Boolean = false,
+    val assistantTrainingInProgress: Boolean = false,
     val assistantListening: Boolean = false,
     val assistantRmsLevel: Float = 0f,
     val assistantTranscript: String = "",
@@ -883,11 +965,18 @@ data class DashUiState(
     val appUpdate: AppUpdateState = AppUpdateState(),
     val parkSafetyLockEnabled: Boolean = false,
     val dashcamRecording: Boolean = false,
+    val dashcamElapsedSec: Int = 0,
+    val dashcamLastClipPath: String = "",
     val leftDialConnected: Boolean = false,
     val rightDialConnected: Boolean = false,
-    val leftKnob: KnobState = KnobState(0, "Volume", "VOLUME", "55", "%", "Media", "Press · Mute / Hold · Voice"),
-    val rightKnob: KnobState = KnobState(1, "Cockpit", "GAUGE", "ARC", "", "Style", "Press · Gauge / Hold · Theme"),
+    val leftKnob: KnobState = KnobState(0, "Volume", "MEDIA", "55", "%", "Volume", "Press · Mute / Hold · Voice", progress = 0.55f),
+    val rightKnob: KnobState = KnobState(1, "Cockpit", "BRIGHT", "100", "%", "ARC", "Press · Gauge / Hold · Theme", progress = 1.0f),
     val gps: GpsState = GpsState(),
+    val weather: WeatherState = WeatherState(),
+    val savedPlaces: List<SavedPlace> = emptyList(),
+    val navSearching: Boolean = false,
+    val navRouting: Boolean = false,
+    val navVoiceMuted: Boolean = false,
     val obd: VehicleObdState = VehicleObdState(),
     val diag: CarDiagState = CarDiagState(),
     val body: VehicleBodyState = VehicleBodyState(),
@@ -919,18 +1008,23 @@ data class DashUiState(
     ),
     val radioFreqMhz: Float = 94.7f,
     val radioPlaying: Boolean = false,
+    val radioBuffering: Boolean = false,
+    val radioStreamError: String = "",
+    val radioActiveUrl: String = "",
     val radioStations: List<FmStation> = defaultFmStations(),
     val tracks: List<MediaTrack> = emptyList(),
     val currentTrackIndex: Int = 0,
     val isMusicPlaying: Boolean = false,
+    val mediaPositionMs: Long = 0L,
+    val mediaDurationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val photos: List<MediaFileItem> = emptyList(),
     val videos: List<MediaFileItem> = emptyList(),
     val activeVideoUri: String? = null,
     val videoFullscreen: Boolean = false,
-    val mapZoom: Double = 14.5,
+    val mapZoom: Double = 15.5,
     val mapHeadingUp: Boolean = true,
-    val map3dTilt: Boolean = false,
+    val map3dTilt: Boolean = true,
     val mapStyleDarkAuto: Boolean = true,
     val offlineTilesPath: String = "",
     val searchResults: List<NavPlaceResult> = emptyList(),
@@ -938,9 +1032,12 @@ data class DashUiState(
     val gpxTrails: List<GpxTrail> = emptyList(),
     val recordingTrail: Boolean = false,
     val recordedTrailKm: Float = 0f,
-    val aircraftTargets: List<RadarTarget> = defaultAircraftTargets(),
-    val shipTargets: List<RadarTarget> = defaultShipTargets(),
+    val aircraftTargets: List<RadarTarget> = emptyList(),
+    val aircraftLiveSource: String = "OpenSky Live ADS-B",
+    val aircraftLoading: Boolean = false,
+    val shipTargets: List<RadarTarget> = emptyList(),
     val contacts: List<ContactEntry> = defaultContacts(),
+    val contactsLoadedFromDevice: Boolean = false,
     val inCallName: String? = null,
     val inCallSeconds: Int = 0,
     val activeCameraSlot: Int = 0, // 0=Rear, 1=Front, 2=Left, 3=Right
@@ -952,33 +1049,19 @@ data class DashUiState(
 )
 
 fun defaultFmStations() = listOf(
-    FmStation(88.5f, "RADIO 1", "News / Talk", "Live Traffic & City Update", 0.92f),
-    FmStation(91.3f, "CLASSIC", "Classical", "Symphony No. 9 · Dvořák", 0.78f),
-    FmStation(94.7f, "GODWIT FM", "Road Trip", "Long Haul Home · Stereo RDS", 1.00f),
-    FmStation(97.1f, "METRO", "News", "Weather & Highway Report", 0.65f),
-    FmStation(101.9f, "ROCK FM", "Rock", "Canyon Lines · Red Mesa", 0.95f),
-    FmStation(104.3f, "AVAL FM", "Pop / Hits", "Drive Time Mix", 0.84f),
-    FmStation(106.7f, "NIGHT FM", "Electronic", "Midnight Highway", 0.71f)
-)
-
-fun defaultAircraftTargets() = listOf(
-    RadarTarget("730A1B", "IRA712", "A320 · THR → MHD", 14200, 312, 8.4f, 42f),
-    RadarTarget("731C22", "QSM1204", "B738 · SYZ → THR", 11800, 275, 12.1f, 165f),
-    RadarTarget("734F09", "EP-ARS", "C172 · Local VFR", 6200, 108, 5.3f, 290f),
-    RadarTarget("8964B1", "UAE971", "B77W · DXB → IKA", 26000, 448, 22.8f, 198f),
-    RadarTarget("4BA9E0", "THY874", "A321 · IST → IKA", 19500, 385, 18.6f, 318f)
-)
-
-fun defaultShipTargets() = listOf(
-    RadarTarget("422019001", "PERSIAN STAR", "Cargo · 142 m", 0, 13, 4.2f, 210f),
-    RadarTarget("422084210", "HORMUZ PILOT", "Pilot Vessel · 24 m", 0, 19, 1.9f, 128f),
-    RadarTarget("422110455", "CASPIAN WIND", "Tanker · 180 m", 0, 11, 7.6f, 340f),
-    RadarTarget("422900112", "MARINA ONE", "Pleasure Craft · 18 m", 0, 8, 3.1f, 75f)
+    FmStation(88.5f, "GROOVE SALAD", "Ambient / Drive", "SomaFM · Smooth Night Drive (Live Stream)", 0.96f, "https://ice2.somafm.com/groovesalad-128-mp3"),
+    FmStation(91.3f, "SYNTHWAVE FM", "Outrun / Retro", "Nightride FM · Midnight Autobahn (Live Stream)", 0.94f, "https://stream.nightride.fm/nightride.m4a"),
+    FmStation(94.7f, "CHILLSYNTH", "Chill / Highway", "Nightride ChillSynth · Deep OLED Drive", 0.98f, "https://stream.nightride.fm/chillsynth.m4a"),
+    FmStation(97.1f, "DEF CON RADIO", "Electronic", "SomaFM · High-Energy Instrumental", 0.92f, "https://ice2.somafm.com/defcon-128-mp3"),
+    FmStation(101.9f, "DEEP SPACE", "Space / Relax", "SomaFM · Deep Space One (Live Stream)", 0.90f, "https://ice2.somafm.com/deepspaceone-128-mp3"),
+    FmStation(104.3f, "SONIC UNIVERSE", "Nu-Jazz / Lounge", "SomaFM · Modern Jazz & Lounge", 0.95f, "https://ice2.somafm.com/sonicuniverse-128-mp3"),
+    FmStation(106.7f, "LUSH FM", "Vocal Chill", "SomaFM · Mellow Vocal & Electronic", 0.93f, "https://ice2.somafm.com/lush-128-mp3")
 )
 
 fun defaultContacts() = listOf(
-    ContactEntry("Home", "+982100000000", favorite = true),
-    ContactEntry("Roadside Assist", "112", favorite = true),
-    ContactEntry("Ali", "+989120000001", favorite = true),
-    ContactEntry("Sara", "+989120000002", favorite = false)
+    ContactEntry("امداد خودرو ایران (ایران‌خودرو)", "096440", favorite = true),
+    ContactEntry("امداد خودرو سایپا", "096550", favorite = true),
+    ContactEntry("پلیس ۱۱۰", "110", favorite = true),
+    ContactEntry("اورژانس ۱۱۵", "115", favorite = true),
+    ContactEntry("آتش‌نشانی ۱۲۵", "125", favorite = false)
 )

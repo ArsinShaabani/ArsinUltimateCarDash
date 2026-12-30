@@ -1,6 +1,6 @@
 # مشخصات فنی پروتکل‌ها، سخت‌افزار و الگوریتم‌ها (Protocols & Hardware Spec)
 
-این سند مرجع فنی مهندسان **آونریکس (Avenrix)** برای تمامی پروتکل‌های ارتباطی (USB، BLE، CAN، AirPlay، REST API) و فرمول‌های مهندسی پیاده‌سازی‌شده در **ArsinUltimateCarDash v2.1.0** است.
+این سند مرجع فنی مهندسان **آونریکس (Avenrix)** برای تمامی پروتکل‌های ارتباطی (USB، BLE، CAN، AirPlay، REST API، OSRM، DSP) و فرمول‌های مهندسی پیاده‌سازی‌شده در **ArsinUltimateCarDash v3.0.0 Commercial Flagship** است.
 
 ---
 
@@ -51,10 +51,11 @@
 ### ب) سرویس بومی AirPlay Bonjour (پورت `7000`) و وب‌اپ Companion با QR Code (پورت `8765`)
 - **انتشار Bonjour (`NsdManager`):** ثبت `_airplay._tcp.` با رکوردهای TXT (`deviceid`, `features=0x5A7FFFF7,0x1E`, `model=AppleTV3,2`, `srcvers=220.68`) + `_http._tcp.`.
 - **اندپوینت‌های AirPlay (پورت `7000`):** `GET /server-info` (XML Plist)، `PUT /photo` (نمایش تمام‌صفحه JPEG)، `POST /play` (استخراج `Content-Location` و پخش در ExoPlayer)، `POST /stop`.
-- **اندپوینت‌های Companion Web App (پورت `8765` — متصل با QR Code ZXing):**
-  - `GET /` — وب‌اپ واکنش‌گرا (Dark OLED RTL) برای Safari آیفون
-  - `POST /api/frame` — دریافت فریم زنده JPEG از دوربین/تصویر آیفون و رندر روی صفحه CarPlay Hub
-  - `POST /api/nav` — دریافت مقصد و شروع مسیریابی روی MapLibre
+- **اندپوینت‌های Companion Web App بی‌خطا روی HTTP LAN (پورت `8765` — متصل با QR Code ZXing و اولویت‌بندی IP وای‌فای/هات‌اسپات):**
+  - `GET /` — وب‌اپ واکنش‌گرا (Dark OLED RTL) ایمن روی HTTP (بدون خطای `navigator.mediaDevices`، همراه با ثبت دوربین بومی و فشرده‌سازی Canvas JPEG در سمت مرورگر)
+  - `POST /api/frame` — دریافت فریم زنده JPEG از دوربین یا گالری گوشی و رندر تمام‌صفحه روی Live Cast Studio
+  - `POST /api/upload_video` — آپلود استریم مستقیم فایل ویدیوی گوشی تا **۲۵۰ مگابایت** روی حافظه کش و پخش فوری در Media3 ExoPlayer
+  - `POST /api/nav` — دریافت مقصد و شروع مسیریابی واقعی خیابان‌به‌خیابان OSRM
   - `POST /api/video` — ارسال لینک مستقیم MP4/HLS به مدیاپلیر
   - `POST /api/cmd` — کنترل از راه دور (`play`, `next`, `prev`, `vol_up`, `vol_down`, `mute`, `eco`, `sport`, `sport_plus`, `siri`, `temp_up`, `temp_down`)
   - `GET /api/status` — تله‌متری JSON زنده سرعت، دور موتور، دمای آب، باتری و حالت رانندگی
@@ -86,9 +87,9 @@
 
 ---
 
-## ۶. پایپ‌لاین دستیار صوتی `Hey Arsin` (`هی آرسین`)
+## ۶. پایپ‌لاین دستیار صوتی بی‌بوق `Hey Arsin` (`Zero-Beep DSP`)
 
 پیاده‌سازی‌شده در [`VoiceAssistantEngine.kt`](../app/src/main/java/ir/arsin/ultimatecardash/hardware/VoiceAssistantEngine.kt) و [`IntentsEngine.kt`](../app/src/main/java/ir/arsin/ultimatecardash/core/IntentsEngine.kt):
-- **مرحله ۱ (Wake-Word Guard):** حلقه خودکار `SpeechRecognizer` با Backoff هوشمند و `WakeWordMatcher` (تشخیص `"Hey Arsin"`، `"هی آرسین"`، `"آرسین"` و آواهای نزدیک مثل `"Arson/Arsine"`).
-- **مرحله ۲ (One-Shot یا Two-Step):** اگر دستور بلافاصله بعد از بیدارباش بیاید، بی‌وقفه اجرا می‌شود؛ در غیر این صورت بوق تایید زده شده، پاسخ `"بله، گوش می‌کنم"` پخش و فرمان بعدی دریافت می‌شود.
-- **سطح صدای زنده (`RMS dB`):** نرمال‌سازی `rmsdB` به بازه `0..1` برای انیمیشن اکولایزر ۹ بانده در `Overlays.kt`.
+- **صفر بوق دینگ‌دینگ اندروید:** برخلاف برنامه‌هایی که `SpeechRecognizer` را در حلقه پیوسته اجرا می‌کنند (و باعث صدای مکرر شروع/پایان اندروید می‌شوند)، در `v3.0.0` شنود پس‌زمینه تنها از طریق جریان خام **`AudioRecord` (16kHz PCM)** و موتور DSP بومی کاتلین **`SilentWakeWordDsp`** (فیلتربانک ۸-بانده Goertzel + نرمال‌سازی CMVN + تطبیق Banded DTW) با صدای شخصی ضبط‌شده کاربر (`۱.۵ ثانیه`) انجام می‌شود که **کاملاً بی‌صدا** است.
+- **حالت پیش‌فرض ایمن + Push-to-Talk:** بیدارباش پس‌زمینه به‌صورت پیش‌فرض غیرفعال است تا زمانی که کاربر صدای خود را آموزش دهد؛ و کلید میکروفون (Push-to-Talk) دقیقاً یک بار `SpeechRecognizer` را برای دریافت فرمان فارسی/انگلیسی فعال کرده و با `TTS` پاسخ می‌دهد.
+- **سطح صدای زنده (`RMS dB`):** نرمال‌سازی لحظه‌ای سطح صدا به بازه `0..1` برای انیمیشن اکولایزر ۹ بانده در `Overlays.kt`.

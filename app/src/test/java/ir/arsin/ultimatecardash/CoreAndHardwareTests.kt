@@ -17,7 +17,11 @@ import ir.arsin.ultimatecardash.core.defaultTuningMapCells
 import ir.arsin.ultimatecardash.hardware.CanObdCodec
 import ir.arsin.ultimatecardash.hardware.CarlinkitProtocolCodec
 import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
+import ir.arsin.ultimatecardash.hardware.LiveWeatherClient
+import ir.arsin.ultimatecardash.hardware.NavigationMath
+import ir.arsin.ultimatecardash.hardware.NavigationRemoteApi
 import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
+import ir.arsin.ultimatecardash.hardware.SilentWakeWordDsp
 import ir.arsin.ultimatecardash.hardware.SportTuningPhysics
 import ir.arsin.ultimatecardash.system.AppVersionComparator
 import ir.arsin.ultimatecardash.ui.chrome.computeBezelGemIntensities
@@ -310,5 +314,87 @@ class CoreAndHardwareTests {
 
         val full = computeBezelGemIntensities(1.0f)
         assertTrue(full.all { it >= 0.99f })
+    }
+
+    @Test
+    fun navigationMathSnapsToRoadComputesBearingAndParsesOsrmJson() {
+        val polyline = listOf(
+            35.7000 to 51.3500,
+            35.7000 to 51.3600,
+            35.7050 to 51.3600
+        )
+        // Raw GPS slightly north of first horizontal eastbound segment
+        val snap = NavigationMath.snapToRoute(35.70015, 51.3550, polyline)
+        assertEquals(0, snap.segmentIndex)
+        assertTrue(snap.snappedLat in 35.6999..35.7001)
+        assertTrue(snap.bearingDeg in 85f..95f) // Eastbound ~90°
+        assertTrue(snap.offRouteMeters in 10f..25f)
+        assertTrue(snap.progressFraction in 0.25f..0.45f)
+
+        val sampled = NavigationMath.samplePointAlongRoute(polyline, 450.0)
+        assertTrue(sampled.first in 35.6999..35.7001)
+        assertTrue(sampled.third in 85f..95f)
+
+        val osrmJson = """
+            {"code":"Ok","routes":[{
+              "distance":3450.0,"duration":420.0,
+              "geometry":{"type":"LineString","coordinates":[[51.3500,35.7000],[51.3600,35.7000],[51.3600,35.7050]]},
+              "legs":[{"steps":[
+                {"name":"خیابان آزادی","distance":900.0,"duration":120.0,"maneuver":{"type":"depart","modifier":"straight","location":[51.3500,35.7000]}},
+                {"name":"خیابان ولیعصر","distance":550.0,"duration":90.0,"maneuver":{"type":"turn","modifier":"left","location":[51.3600,35.7000]}},
+                {"name":"","distance":0.0,"duration":0.0,"maneuver":{"type":"arrive","modifier":"straight","location":[51.3600,35.7050]}}
+              ]}]
+            }]}
+        """.trimIndent()
+        val parsed = NavigationRemoteApi.parseOsrmRouteJson(osrmJson, "میدان ولیعصر")
+        assertNotNull(parsed)
+        assertEquals(3, parsed!!.coordinates.size)
+        assertEquals(3, parsed.steps.size)
+        assertTrue(parsed.nextManeuverFa.contains("به چپ"))
+        assertTrue(NavigationMath.buildLineGeoJson(parsed.coordinates).contains("\"LineString\""))
+    }
+
+    @Test
+    fun silentWakeWordDspExtractsNormalizesAndMatchesTemplatesOffline() {
+        val toneA = ShortArray(SilentWakeWordDsp.FRAME_SAMPLES) { i ->
+            (kotlin.math.sin(2.0 * kotlin.math.PI * 450.0 * i / SilentWakeWordDsp.SAMPLE_RATE) * 16000).toInt().toShort()
+        }
+        val toneB = ShortArray(SilentWakeWordDsp.FRAME_SAMPLES) { i ->
+            (kotlin.math.sin(2.0 * kotlin.math.PI * 2900.0 * i / SilentWakeWordDsp.SAMPLE_RATE) * 16000).toInt().toShort()
+        }
+        val seq1 = SilentWakeWordDsp.normalizeSequence(List(12) { idx ->
+            SilentWakeWordDsp.extractFrameFeatures(if (idx < 6) toneA else toneB).first
+        })
+        val seqSame = SilentWakeWordDsp.normalizeSequence(List(13) { idx ->
+            SilentWakeWordDsp.extractFrameFeatures(if (idx < 6) toneA else toneB).first
+        })
+        val seqReversed = SilentWakeWordDsp.normalizeSequence(List(12) { idx ->
+            SilentWakeWordDsp.extractFrameFeatures(if (idx < 6) toneB else toneA).first
+        })
+        val dMatch = SilentWakeWordDsp.dtwDistance(seq1, seqSame)
+        val dMismatch = SilentWakeWordDsp.dtwDistance(seq1, seqReversed)
+        assertTrue("Expected match ($dMatch) < mismatch ($dMismatch)", dMatch < dMismatch && dMatch < 0.2f)
+
+        val csv = SilentWakeWordDsp.serializeTemplate(seq1)
+        val restored = SilentWakeWordDsp.deserializeTemplate(csv)
+        assertEquals(seq1.size, restored.size)
+    }
+
+    @Test
+    fun liveWeatherOpenMeteoParserDecodesCurrentHourlyAndDailyForecast() {
+        val json = """
+            {
+              "current":{"temperature_2m":19.4,"apparent_temperature":18.1,"relative_humidity_2m":42,"weather_code":2,"surface_pressure":1015.2,"wind_speed_10m":11.5,"wind_direction_10m":240},
+              "hourly":{"time":["2026-12-30T07:00","2026-12-30T08:00"],"temperature_2m":[19.5,20.8],"weather_code":[2,0],"precipitation_probability":[10,5]},
+              "daily":{"time":["2026-12-30","2026-12-31"],"temperature_2m_max":[23.0,21.5],"temperature_2m_min":[11.0,10.2],"weather_code":[2,61],"uv_index_max":[5.4,3.2]}
+            }
+        """.trimIndent()
+        val w = LiveWeatherClient.parseOpenMeteoJson(json, 35.69, 51.39)
+        assertTrue(w.loaded)
+        assertEquals(42, w.humidityPct)
+        assertEquals(1015, w.pressureHpa)
+        assertEquals(2, w.hourly.size)
+        assertEquals(2, w.daily.size)
+        assertEquals("کمی تا قسمتی ابری", w.conditionFa)
     }
 }

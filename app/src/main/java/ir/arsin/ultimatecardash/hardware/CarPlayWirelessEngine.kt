@@ -23,10 +23,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.URLDecoder
@@ -408,20 +412,31 @@ class CarPlayWirelessEngine(
 
         registerBonjourServices(companionPort, airPlayPort)
 
-        // 1) Interactive iPhone Companion & Live Stream Server (port 8765)
+        // 1) Interactive iPhone / Android Companion & Zero-Error Live Cast Server (port 8765)
         companionJob = scope.launch(Dispatchers.IO) {
-            val server = runCatching { ServerSocket(companionPort) }.getOrNull() ?: run {
+            val server = runCatching {
+                ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(companionPort))
+                }
+            }.getOrNull() ?: run {
+                state = state.copy(liveCastStreamError = "پورت $companionPort اشغال است — وای‌فای یا هات‌اسپات را بررسی کنید")
                 pushLog("پورت $companionPort اشغال است — شبکه Wi-Fi/Hotspot را بررسی کنید.")
                 return@launch
             }
             companionSocket = server
-            state = state.copy(airCastRunning = true, airCastUrl = "http://$ip:$companionPort")
-            pushLog("AirPlay Pro & iPhone Live Companion روی http://$ip:$companionPort فعال شد ✓")
+            state = state.copy(
+                airCastRunning = true,
+                airCastUrl = "http://$ip:$companionPort",
+                liveCastStreamError = ""
+            )
+            pushLog("Live Cast Studio روی http://$ip:$companionPort فعال شد (Wi-Fi/Hotspot IP) ✓")
             while (isActive && !server.isClosed) {
                 val client = runCatching { server.accept() }.getOrNull() ?: break
                 launch {
                     runCatching {
-                        val peerIp = client.inetAddress?.hostAddress ?: "iPhone"
+                        client.soTimeout = 20_000
+                        val peerIp = client.inetAddress?.hostAddress ?: "Phone"
                         handleCompanionHttpClient(client.getInputStream(), client.getOutputStream(), peerIp)
                     }
                     runCatching { client.close() }
@@ -431,13 +446,19 @@ class CarPlayWirelessEngine(
 
         // 2) Native Apple AirPlay HTTP Receiver (port 7000: /server-info, /photo, /play, /stop)
         airPlayJob = scope.launch(Dispatchers.IO) {
-            val server = runCatching { ServerSocket(airPlayPort) }.getOrNull() ?: return@launch
+            val server = runCatching {
+                ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(airPlayPort))
+                }
+            }.getOrNull() ?: return@launch
             airPlaySocket = server
             pushLog("گیرنده AirPlay Bonjour (پورت $airPlayPort) برای عکس و ویدیوی آیفون فعال شد ✓")
             while (isActive && !server.isClosed) {
                 val client = runCatching { server.accept() }.getOrNull() ?: break
                 launch {
                     runCatching {
+                        client.soTimeout = 15_000
                         val peerIp = client.inetAddress?.hostAddress ?: "iPhone AirPlay"
                         handleAirPlayHttpClient(client.getInputStream(), client.getOutputStream(), peerIp)
                     }
@@ -465,7 +486,7 @@ class CarPlayWirelessEngine(
         onStateUpdate(state)
     }
 
-    private fun readHttpRequest(input: InputStream): Triple<String, Map<String, String>, ByteArray>? {
+    private fun readHttpHeadersOnly(input: InputStream): Pair<String, Map<String, String>>? {
         val headerBuf = ByteArrayOutputStream()
         var b: Int
         var prev = 0
@@ -490,15 +511,26 @@ class CarPlayWirelessEngine(
                 headers[lines[i].substring(0, sep).trim().lowercase()] = lines[i].substring(sep + 1).trim()
             }
         }
-        val contentLen = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 6_000_000) ?: 0
-        val body = ByteArray(contentLen)
+        return reqLine to headers
+    }
+
+    private fun readBodyBytes(input: InputStream, contentLen: Int): ByteArray {
+        val capped = contentLen.coerceIn(0, 12_000_000)
+        val body = ByteArray(capped)
         var read = 0
-        while (read < contentLen) {
-            val n = input.read(body, read, contentLen - read)
+        while (read < capped) {
+            val n = input.read(body, read, capped - read)
             if (n <= 0) break
             read += n
         }
-        return Triple(reqLine, headers, if (read == contentLen) body else body.copyOf(read))
+        return if (read == capped) body else body.copyOf(read)
+    }
+
+    private fun readHttpRequest(input: InputStream): Triple<String, Map<String, String>, ByteArray>? {
+        val (reqLine, headers) = readHttpHeadersOnly(input) ?: return null
+        val contentLen = headers["content-length"]?.toIntOrNull() ?: 0
+        val body = readBodyBytes(input, contentLen)
+        return Triple(reqLine, headers, body)
     }
 
     private fun handleAirPlayHttpClient(input: InputStream, out: OutputStream, peerIp: String) {
@@ -557,17 +589,59 @@ class CarPlayWirelessEngine(
     }
 
     private fun handleCompanionHttpClient(input: InputStream, out: OutputStream, peerIp: String) {
-        val req = readHttpRequest(input) ?: return
-        val (reqLine, _, body) = req
+        val (reqLine, headers) = readHttpHeadersOnly(input) ?: return
         val parts = reqLine.split(" ")
         val method = parts.getOrNull(0) ?: "GET"
         val rawPath = parts.getOrNull(1) ?: "/"
         val path = rawPath.substringBefore('?')
+        val contentLenLong = headers["content-length"]?.toLongOrNull() ?: 0L
+
+        if (method == "OPTIONS") {
+            sendHttp(out, "200 OK", "text/plain", ByteArray(0))
+            return
+        }
 
         if (state.airCastConnectedClient == null) {
-            state = state.copy(airCastConnectedClient = "iPhone ($peerIp)")
+            state = state.copy(airCastConnectedClient = "Phone ($peerIp)")
             onStateUpdate(state)
         }
+
+        // Stream direct video file uploads straight to disk (supports up to 250 MB MP4/MOV without OOM!)
+        if (path == "/api/upload_video" && method == "POST" && contentLenLong in 1024L..260_000_000L) {
+            val dir = File(context.cacheDir, "livecast").apply { mkdirs() }
+            val outFile = File(dir, "cast_${System.currentTimeMillis()}.mp4")
+            // Clean previous cached cast videos so cache stays lean
+            dir.listFiles()?.filter { it != outFile }?.forEach { runCatching { it.delete() } }
+
+            var written = 0L
+            val buf = ByteArray(16384)
+            BufferedOutputStream(FileOutputStream(outFile)).use { fos ->
+                while (written < contentLenLong) {
+                    val toRead = minOf(buf.size.toLong(), contentLenLong - written).toInt()
+                    val n = input.read(buf, 0, toRead)
+                    if (n <= 0) break
+                    fos.write(buf, 0, n)
+                    written += n
+                }
+            }
+            if (written > 1024L) {
+                val uriStr = "file://${outFile.absolutePath}"
+                state = state.copy(
+                    airCastConnectedClient = "Video Cast ($peerIp)",
+                    liveCastUploadedVideoPath = uriStr,
+                    liveCastVideoUrl = uriStr,
+                    liveCastStreamError = ""
+                )
+                pushLog("ویدیو با موفقیت دریافت و روی پلیر سخت‌افزاری پخش شد (${written / 1024 / 1024} MB) ✓")
+                callbacks.onRemoteCastVideoUrl(uriStr)
+                sendHttp(out, "200 OK", "application/json", """{"ok":true,"bytes":$written}""".toByteArray())
+            } else {
+                sendHttp(out, "400 Bad Request", "application/json", """{"ok":false}""".toByteArray())
+            }
+            return
+        }
+
+        val body = readBodyBytes(input, contentLenLong.toInt())
 
         when {
             path == "/api/status" -> {
@@ -577,17 +651,18 @@ class CarPlayWirelessEngine(
                 state = state.copy(
                     airCastConnectedClient = "Live Cast ($peerIp)",
                     liveCastFrameBytes = body,
-                    liveCastFrameSeq = state.liveCastFrameSeq + 1
+                    liveCastFrameSeq = state.liveCastFrameSeq + 1,
+                    liveCastStreamError = ""
                 )
                 onStateUpdate(state)
-                sendHttp(out, "200 OK", "text/plain", "OK".toByteArray())
+                sendHttp(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
             }
             path == "/api/cmd" -> {
                 val form = parseForm(String(body, Charsets.UTF_8))
                 val cmd = form["cmd"] ?: rawPath.substringAfter("cmd=", "").substringBefore('&')
                 if (cmd.isNotBlank()) {
                     callbacks.onRemoteCommand(cmd)
-                    pushLog("فرمان زنده از آیفون: $cmd")
+                    pushLog("فرمان زنده از گوشی: $cmd")
                 }
                 sendHttp(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
             }
@@ -596,7 +671,7 @@ class CarPlayWirelessEngine(
                 val dest = form["dest"].orEmpty().trim()
                 if (dest.isNotBlank()) {
                     callbacks.onRemoteNavigate(dest)
-                    pushLog("مقصد از آیفون به نقشه ارسال شد: $dest")
+                    pushLog("مقصد به نقشه خودرو ارسال شد: $dest")
                 }
                 sendHttp(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
             }
@@ -604,9 +679,9 @@ class CarPlayWirelessEngine(
                 val form = parseForm(String(body, Charsets.UTF_8))
                 val url = form["url"].orEmpty().trim()
                 if (url.startsWith("http")) {
-                    state = state.copy(liveCastVideoUrl = url)
+                    state = state.copy(liveCastVideoUrl = url, liveCastStreamError = "")
                     callbacks.onRemoteCastVideoUrl(url)
-                    pushLog("پخش لینک ویدیو از آیفون: ${url.take(45)}...")
+                    pushLog("پخش لینک ویدیو از گوشی: ${url.take(45)}...")
                 }
                 sendHttp(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
             }
@@ -636,45 +711,93 @@ class CarPlayWirelessEngine(
     private fun buildInteractiveIphoneWebAppHtml(): String = """
         <!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-        <title>Arsin CarDash · کنترل و استریم زنده آیفون</title>
+        <title>Arsin CarDash · Live Cast &amp; Remote Studio</title>
         <style>
         *{box-sizing:border-box}body{margin:0;background:#070A0F;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:14px}
         .card{background:linear-gradient(180deg,#171C24,#0E1117);border:1px solid #2A3240;border-radius:18px;padding:14px;margin-bottom:12px}
         h2{margin:0 0 6px;font-size:17px;color:#7BC96A}h3{margin:0 0 10px;font-size:14px;color:#48E6FE}
-        .row{display:flex;gap:8px;flex-wrap:wrap}button{flex:1;min-width:84px;background:#1F2632;color:#fff;border:1px solid #333E50;border-radius:12px;padding:11px 8px;font-weight:700;font-size:13px;cursor:pointer}
-        button.acc{background:#7BC96A;color:#05080A;border:none}button.red{background:#FF4A5A;color:#fff;border:none}
+        .row{display:flex;gap:8px;flex-wrap:wrap}button{flex:1;min-width:90px;background:#1F2632;color:#fff;border:1px solid #333E50;border-radius:12px;padding:11px 8px;font-weight:700;font-size:13px;cursor:pointer}
+        button.acc{background:#7BC96A;color:#05080A;border:none}button.cyan{background:#38BDF8;color:#05080A;border:none}button.red{background:#FF4A5A;color:#fff;border:none}
         input{width:100%;background:#0A0E14;border:1px solid #2E3746;border-radius:11px;padding:11px;color:#fff;margin-bottom:8px;font-size:14px}
-        #stat{font-size:12px;color:#9EA6B2}video{display:none}
+        #stat,#msg{font-size:12px;color:#9EA6B2}#msg{color:#7BC96A;margin-top:8px;min-height:18px}
+        .bar{height:6px;background:#1A2029;border-radius:4px;overflow:hidden;margin-top:8px;display:none}.bar i{display:block;height:100%;width:0%;background:#7BC96A;transition:width .15s}
+        video{display:none}
         </style></head><body>
-        <div class="card"><h2>Arsin CarDash · AirPlay &amp; Live Cast Pro</h2><div id="stat">متصل به مانیتور خودرو ✓</div></div>
-        <div class="card"><h3>۱. استریم زنده تصویر / دوربین یا عکس به مانیتور</h3>
-        <div class="row"><button class="acc" onclick="startLiveCam()">استریم زنده دوربین</button><button onclick="document.getElementById('pic').click()">ارسال عکس روی صفحه</button><button class="red" onclick="stopStream()">توقف</button></div>
-        <input id="pic" type="file" accept="image/*" style="display:none" onchange="sendPhoto(this.files[0])">
+        <div class="card"><h2>Arsin CarDash · Live Cast Studio v3</h2><div id="stat">متصل به مانیتور خودرو ✓</div></div>
+        <div class="card"><h3>۱. ارسال بدون خطای عکس، دوربین و فیلم روی مانیتور</h3>
+        <div class="row" style="margin-bottom:8px">
+          <button class="acc" onclick="document.getElementById('camShot').click()">عکس فوری با دوربین</button>
+          <button class="cyan" onclick="document.getElementById('pic').click()">پخش عکس از گالری</button>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <button class="acc" onclick="document.getElementById('vidFile').click()">پخش فیلم از گالری (MP4/MOV)</button>
+          <button id="liveBtn" onclick="startLiveCamSafe()">استریم زنده (HTTPS)</button>
+          <button class="red" onclick="stopStream()">توقف</button>
+        </div>
+        <input id="camShot" type="file" accept="image/*" capture="environment" style="display:none" onchange="sendCompressedPhoto(this.files[0])">
+        <input id="pic" type="file" accept="image/*" style="display:none" onchange="sendCompressedPhoto(this.files[0])">
+        <input id="vidFile" type="file" accept="video/*" style="display:none" onchange="uploadVideoFile(this.files[0])">
+        <div class="bar" id="pbar"><i id="pfill"></i></div>
+        <div id="msg">آماده ارسال تصویر و فیلم بدون نیاز به اینترنت و بدون خطا ✓</div>
         <video id="v" autoplay playsinline muted></video><canvas id="c" style="display:none"></canvas></div>
-        <div class="card"><h3>۲. ارسال مقصد به نقشه خودرو / پخش ویدیو URL</h3>
+        <div class="card"><h3>۲. ارسال مقصد به نقشه خودرو / پخش لینک ویدیو</h3>
         <input id="nav" placeholder="نام شهر، خیابان یا مقصد (مثلاً میدان آزادی تهران)">
-        <button class="acc" style="width:100%;margin-bottom:10px" onclick="sendNav()">شروع مسیریابی روی مانیتور</button>
-        <input id="vid" placeholder="لینک مستقیم MP4 یا استریم HLS (http://...)">
-        <button style="width:100%" onclick="sendVid()">پخش روی مدیاپلیر خودرو</button></div>
-        <div class="card"><h3>۳. ریموت سریع داشبورد و «هی آرسین»</h3>
+        <button class="acc" style="width:100%;margin-bottom:10px" onclick="sendNav()">ترسیم مسیر خیابانی روی نقشه خودرو</button>
+        <input id="vid" placeholder="لینک مستقیم MP4 یا استریم HLS (.m3u8)">
+        <button style="width:100%" onclick="sendVid()">پخش روی مدیاپلیر سخت‌افزاری</button></div>
+        <div class="card"><h3>۳. ریموت زنده داشبورد، حالت اسپرت و آرسین</h3>
         <div class="row" style="margin-bottom:8px"><button onclick="cmd('prev')">قبلی</button><button class="acc" onclick="cmd('play')">پخش/توقف</button><button onclick="cmd('next')">بعدی</button></div>
         <div class="row" style="margin-bottom:8px"><button onclick="cmd('vol_down')">صدا -</button><button onclick="cmd('mute')">بی‌صدا</button><button onclick="cmd('vol_up')">صدا +</button></div>
-        <div class="row"><button onclick="cmd('eco')">ECO</button><button onclick="cmd('sport')">SPORT</button><button class="red" onclick="cmd('sport_plus')">SPORT+</button><button onclick="cmd('siri')">Hey Arsin</button></div></div>
+        <div class="row"><button onclick="cmd('eco')">ECO</button><button onclick="cmd('sport')">SPORT</button><button class="red" onclick="cmd('sport_plus')">SPORT+</button><button onclick="cmd('siri')">Arsin</button></div></div>
         <script>
         let timer=null,stream=null;
-        function cmd(c){fetch('/api/cmd',{method:'POST',body:'cmd='+encodeURIComponent(c)})}
-        function sendNav(){const d=document.getElementById('nav').value;if(d)fetch('/api/nav',{method:'POST',body:'dest='+encodeURIComponent(d)})}
-        function sendVid(){const u=document.getElementById('vid').value;if(u)fetch('/api/video',{method:'POST',body:'url='+encodeURIComponent(u)})}
-        function sendPhoto(f){if(!f)return;f.arrayBuffer().then(b=>fetch('/api/frame',{method:'POST',body:b}))}
-        async function startLiveCam(){
+        const msg=t=>{document.getElementById('msg').innerText=t};
+        function cmd(c){fetch('/api/cmd',{method:'POST',body:'cmd='+encodeURIComponent(c)}).then(()=>msg('فرمان ارسال شد: '+c)).catch(()=>msg('خطای ارتباط شبکه محلی'))}
+        function sendNav(){const d=document.getElementById('nav').value.trim();if(!d)return;fetch('/api/nav',{method:'POST',body:'dest='+encodeURIComponent(d)}).then(()=>msg('مقصد روی نقشه ارسال شد: '+d))}
+        function sendVid(){const u=document.getElementById('vid').value.trim();if(!u)return;fetch('/api/video',{method:'POST',body:'url='+encodeURIComponent(u)}).then(()=>msg('پخش لینک ویدیو شروع شد ✓'))}
+        function sendCompressedPhoto(f){
+          if(!f)return; msg('در حال بهینه‌سازی و ارسال تصویر...');
+          const img=new Image(), url=URL.createObjectURL(f);
+          img.onload=()=>{
+            const maxW=1280, sc=Math.min(1,maxW/img.width), c=document.getElementById('c');
+            c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc);
+            c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+            c.toBlob(b=>{
+              URL.revokeObjectURL(url);
+              if(!b){msg('خطا در تبدیل عکس');return;}
+              fetch('/api/frame',{method:'POST',body:b}).then(()=>msg('تصویر روی مانیتور نمایش داده شد ✓')).catch(()=>msg('خطا در ارسال به مانیتور'));
+            },'image/jpeg',0.82);
+          };
+          img.onerror=()=>{ f.arrayBuffer().then(b=>fetch('/api/frame',{method:'POST',body:b}).then(()=>msg('تصویر ارسال شد ✓'))) };
+          img.src=url;
+        }
+        function uploadVideoFile(f){
+          if(!f)return;
+          const bar=document.getElementById('pbar'), fill=document.getElementById('pfill');
+          bar.style.display='block'; fill.style.width='0%';
+          msg('در حال انتقال فیلم روی مانیتور ('+(f.size/1048576).toFixed(1)+' MB)...');
+          const xhr=new XMLHttpRequest();
+          xhr.open('POST','/api/upload_video');
+          xhr.upload.onprogress=e=>{ if(e.lengthComputable){ const pct=Math.round(e.loaded*100/e.total); fill.style.width=pct+'%'; msg('انتقال فیلم: '+pct+'%'); } };
+          xhr.onload=()=>{ bar.style.display='none'; msg(xhr.status===200?'فیلم روی مانیتور در حال پخش است ✓':'خطا در ارسال فیلم ('+xhr.status+')'); };
+          xhr.onerror=()=>{ bar.style.display='none'; msg('اتصال Wi-Fi قطع شد — دوباره تلاش کنید'); };
+          xhr.send(f);
+        }
+        async function startLiveCamSafe(){
           stopStream();
+          if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+            msg('مرورگرهای موبایل روی HTTP محلی اجازه دسترسی مستقیم به استریم دوربین نمی‌دهند — از دکمه «عکس فوری با دوربین» یا «پخش فیلم از گالری» استفاده کنید (بدون خطا ✓)');
+            document.getElementById('camShot').click();
+            return;
+          }
           try{
             stream=(navigator.mediaDevices.getDisplayMedia?await navigator.mediaDevices.getDisplayMedia({video:true}).catch(()=>navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})):await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}));
             const v=document.getElementById('v'),c=document.getElementById('c');v.srcObject=stream;
-            timer=setInterval(()=>{if(!v.videoWidth)return;c.width=640;c.height=Math.round(640*v.videoHeight/v.videoWidth);c.getContext('2d').drawImage(v,0,0,c.width,c.height);c.toBlob(b=>{if(b)fetch('/api/frame',{method:'POST',body:b})},'image/jpeg',0.68)},140);
-          }catch(e){alert('مجوز دوربین یا تصویر داده نشد: '+e)}
+            msg('استریم زنده فعال شد ✓');
+            timer=setInterval(()=>{if(!v.videoWidth)return;c.width=720;c.height=Math.round(720*v.videoHeight/v.videoWidth);c.getContext('2d').drawImage(v,0,0,c.width,c.height);c.toBlob(b=>{if(b)fetch('/api/frame',{method:'POST',body:b}).catch(()=>{})},'image/jpeg',0.70)},140);
+          }catch(e){msg('دسترسی دوربین توسط مرورگر محدود شد — از «عکس فوری» یا «پخش فیلم» استفاده کنید');}
         }
-        function stopStream(){if(timer)clearInterval(timer);timer=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+        function stopStream(){if(timer)clearInterval(timer);timer=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;msg('استریم متوقف شد');}
         setInterval(()=>fetch('/api/status').then(r=>r.json()).then(s=>{document.getElementById('stat').innerText='سرعت: '+s.speed+' km/h · دور: '+s.rpm+' · آب: '+s.coolant+'°C · باتری: '+s.volts+'V · حالت: '+s.mode}).catch(()=>{}),2000);
         </script></body></html>
     """.trimIndent()
@@ -748,23 +871,43 @@ class CarPlayWirelessEngine(
         }.getOrNull()
     }
 
+    /**
+     * Resolves the real local Wi-Fi / Hotspot LAN IPv4 address (prioritizing `wlan*`, `ap*`, `swlan*`, `eth*`
+     * over carrier cellular `rmnet*` interfaces so phones with Mobile Data + Wi-Fi always advertise the reachable LAN IP!).
+     */
     private fun resolveLocalIpv4(): String {
+        val candidates = mutableListOf<Pair<Int, String>>()
         runCatching {
             val ifaces = NetworkInterface.getNetworkInterfaces()
             while (ifaces.hasMoreElements()) {
                 val nif = ifaces.nextElement()
                 if (!nif.isUp || nif.isLoopback) continue
+                val name = nif.name.lowercase()
+                val prio = when {
+                    name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan") -> 1
+                    name.startsWith("eth") || name.startsWith("usb") || name.startsWith("rndis") -> 2
+                    name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun") -> 9
+                    else -> 5
+                }
                 val addrs = nif.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        return addr.hostAddress ?: continue
+                        addr.hostAddress?.let { candidates += prio to it }
                     }
                 }
             }
         }
-        return "192.168.43.1"
+        return candidates.minByOrNull { it.first }?.second ?: "192.168.43.1"
     }
+
+    /** Opens native Android Wireless Display / Miracast / SmartView system screen (1-tap fallback). */
+    fun openNativeWirelessDisplaySettings(): Boolean = runCatching {
+        val intent = Intent(android.provider.Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        pushLog("تنظیمات Miracast / Wireless Display اندروید باز شد ✓")
+        true
+    }.getOrDefault(false)
 
     private fun pushLog(msg: String) {
         state = state.copy(logs = (state.logs + msg).takeLast(16))
