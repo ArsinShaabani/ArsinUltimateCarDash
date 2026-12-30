@@ -23,11 +23,9 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -36,6 +34,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.TireRepair
+import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,346 +71,343 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Flagship Luxury OLED Split-Cockpit Dashboard (v2.0.0):
- * Pixel-faithful to the flagship preview:
- * - Twin machined knurled haptic rotary dials with glowing 5-LED bezels
- * - Hero dual-arc bloom Speedometer + RPM Tachometer Cluster
- * - Live Vector Mini-Map Navigation Card with glowing route path
- * - Now Playing Glass Card with neon spectrum artwork badge
- * - Top-glowing Telemetry Tiles (TPMS / OBD & Battery / Trip & Sport / Quick Actions)
+ * Museum-Grade Flagship OLED Split-Cockpit Dashboard (v2.1.0):
+ * Pixel-proportioned to the flagship concept render:
+ * - Graceful centered vertical breathing room on pure #000000 OLED black
+ * - Twin oversized 216dp CNC-machined gunmetal haptic rotary dials with jewel bezel LEDs
+ * - Tightly proportioned Hero Dual-Arc Neon Bloom Speedometer + RPM Cluster
+ * - Edgeless dark Vector Mini-Map Navigation Card with glowing route & emerald GPS chevron
+ * - Synthwave Neon Horizon Album Art Now-Playing Card
+ * - Compact landscape Top-Glow Telemetry Tiles (TPMS / OBD & Battery / Trip) + 4 Quick Pro Launchers
  */
 @Composable
 fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val showSideKnobs = state.onScreenKnobsMode == OnScreenKnobsMode.PINNED_COCKPIT
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center
     ) {
-        // Left Machined Rotary Dial (Volume / Mute / Voice)
-        if (showSideKnobs) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.width(172.dp)
-            ) {
-                OnScreenRotaryDial(
-                    knob = state.leftKnob,
-                    hapticEnabled = state.smartRules.hapticOnScreenKnobs,
-                    onTurn = { vm.actKnob(0, "turn", it) },
-                    onPress = { vm.actKnob(0, "press") },
-                    onHold = { vm.actKnob(0, "hold") },
-                    size = 166.dp
-                )
-                DashPill(
-                    text = tr("Voice", "فرمان صوتی"),
-                    backgroundColor = Color(0xFF101914),
-                    foregroundColor = p.acc,
-                    borderColor = p.acc.copy(alpha = 0.35f),
-                    icon = Icons.Rounded.Mic,
-                    onClick = { vm.startVoiceAssistant() }
-                )
-            }
-        }
-
-        // Center Flagship Bento Cockpit Grid
         Row(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(456.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // 1. Hero Instrument Cluster (Glowing Dual-Arc Speed + RPM + Drive Mode)
-            SpeedometerClusterCard(
-                state = state,
-                onCycleStyle = { vm.cycleSpeedometerStyle() },
-                onOpenSport = { vm.openApp(DashAppId.SPORT) },
-                modifier = Modifier.weight(1.06f).fillMaxHeight()
-            )
-
-            // 2. Center Stack: Live Vector Mini-Map Nav Card + Now Playing Glass Card
-            Column(
-                modifier = Modifier.weight(1.02f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Live Vector Mini-Map Navigation Card
-                DashCard(
-                    modifier = Modifier.fillMaxWidth().weight(1.08f),
-                    radius = 22.dp,
-                    borderColor = if (state.activeRoute != null) p.cool.copy(alpha = 0.6f) else null,
-                    onClick = { vm.openApp(DashAppId.NAV) }
+            // Left Oversized CNC Rotary Dial (Volume / Mute / Hey Arsin)
+            if (showSideKnobs) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.width(220.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Rounded.Navigation, null, tint = p.acc, modifier = Modifier.size(20.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (state.activeRoute != null) tr("ACTIVE ROUTE", "مسیر فعال") else "MAPLIBRE NAV",
-                                    color = p.cool,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.0.sp
-                                )
-                                Text(
-                                    text = state.activeRoute?.let { "${it.nextDistMeters} m · ${it.nextStreet}" }
-                                        ?: tr("350 m · Vector Map Ready", "نقشه آفلاین و آنلاین آماده"),
-                                    color = p.tx,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        // Lightweight Hardware-Accelerated Vector Road Mini-Preview Canvas
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(vertical = 6.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF0A0D12))
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val w = size.width
-                                val h = size.height
-                                // Dark subtle city road grid lines
-                                val roadCol = Color(0xFF1F2733)
-                                drawLine(roadCol, Offset(w * 0.10f, h * 0.92f), Offset(w * 0.34f, h * 0.12f), strokeWidth = 5f)
-                                drawLine(roadCol, Offset(w * 0.05f, h * 0.52f), Offset(w * 0.95f, h * 0.42f), strokeWidth = 5f)
-                                drawLine(roadCol, Offset(w * 0.72f, h * 0.95f), Offset(w * 0.86f, h * 0.10f), strokeWidth = 4f)
-                                drawLine(roadCol, Offset(w * 0.25f, h * 0.22f), Offset(w * 0.92f, h * 0.18f), strokeWidth = 3.5f)
-
-                                // Glowing cyan navigation route path
-                                val routePath = Path().apply {
-                                    moveTo(w * 0.48f, h * 0.92f)
-                                    lineTo(w * 0.48f, h * 0.46f)
-                                    lineTo(w * 0.78f, h * 0.36f)
-                                    lineTo(w * 0.82f, h * 0.08f)
-                                }
-                                drawPath(
-                                    routePath,
-                                    color = p.cool.copy(alpha = 0.26f),
-                                    style = Stroke(width = 13f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                )
-                                drawPath(
-                                    routePath,
-                                    color = p.cool,
-                                    style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                )
-
-                                // Glowing Emerald GPS Arrowhead
-                                val arrow = Path().apply {
-                                    moveTo(w * 0.48f, h * 0.58f)
-                                    lineTo(w * 0.42f, h * 0.76f)
-                                    lineTo(w * 0.48f, h * 0.71f)
-                                    lineTo(w * 0.54f, h * 0.76f)
-                                    close()
-                                }
-                                drawPath(arrow, color = p.acc)
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = state.activeRoute?.let { "${"%.1f".format(it.distanceKm)} km · ${it.etaMinutes} min" }
-                                    ?: "${state.gps.altitudeM.roundToInt()}m · ${state.gps.satellites} sats",
-                                style = tabularNumberStyle(11f, FontWeight.SemiBold, p.tx2)
-                            )
-                            Text(
-                                text = "${state.gps.bearingDeg.roundToInt()}°",
-                                style = tabularNumberStyle(11f, FontWeight.Bold, p.cool)
-                            )
-                        }
-                    }
+                    OnScreenRotaryDial(
+                        knob = state.leftKnob,
+                        hapticEnabled = state.smartRules.hapticOnScreenKnobs,
+                        onTurn = { vm.actKnob(0, "turn", it) },
+                        onPress = { vm.actKnob(0, "press") },
+                        onHold = { vm.actKnob(0, "hold") },
+                        size = 216.dp
+                    )
+                    DashPill(
+                        text = if (state.assistantWakeActive) "Hey Arsin" else tr("Voice", "آرسین صوتی"),
+                        backgroundColor = Color(0xFF0E1812),
+                        foregroundColor = if (state.assistantListening) p.cool else p.acc,
+                        borderColor = (if (state.assistantListening) p.cool else p.acc).copy(alpha = 0.42f),
+                        icon = Icons.Rounded.Mic,
+                        onClick = { vm.startVoiceAssistant() }
+                    )
                 }
+            }
 
-                // Now Playing Media Glass Card
-                val curTrack = state.tracks.getOrNull(state.currentTrackIndex)
-                DashCard(
-                    modifier = Modifier.fillMaxWidth().weight(0.84f),
-                    radius = 22.dp,
-                    onClick = { vm.openApp(DashAppId.MEDIA) }
+            // Center Compact Flagship Bento Cockpit Cluster
+            Row(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // 1. Hero Speedometer & RPM Cluster Card
+                SpeedometerClusterCard(
+                    state = state,
+                    onCycleStyle = { vm.cycleSpeedometerStyle() },
+                    onOpenSport = { vm.openApp(DashAppId.SPORT) },
+                    modifier = Modifier.weight(1.04f).fillMaxHeight()
+                )
+
+                // 2. Center Stack: Edgeless Vector Map Card + Synthwave Now Playing Card
+                Column(
+                    modifier = Modifier.weight(0.96f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                    // MAPLIBRE NAV Card
+                    DashCard(
+                        modifier = Modifier.fillMaxWidth().weight(1.12f),
+                        radius = 22.dp,
+                        borderColor = if (state.activeRoute != null) p.cool.copy(alpha = 0.55f) else null,
+                        onClick = { vm.openApp(DashAppId.NAV) }
                     ) {
-                        Text("NOW PLAYING", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // Neon synth spectrum cover art badge
-                            Canvas(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(Color(0xFF0A0D14))
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(15.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
-                                val bars = listOf(0.45f, 0.85f, 0.62f, 0.95f, 0.52f)
-                                val bw = size.width / 7f
-                                bars.forEachIndexed { idx, frac ->
-                                    val bh = size.height * frac * 0.72f
-                                    drawLine(
-                                        brush = Brush.verticalGradient(listOf(p.cool, p.acc)),
-                                        start = Offset(bw * (idx + 1.4f), size.height - 6f),
-                                        end = Offset(bw * (idx + 1.4f), size.height - 6f - bh),
-                                        strokeWidth = bw * 0.62f,
-                                        cap = StrokeCap.Round
+                                Icon(Icons.Rounded.TurnRight, null, tint = p.acc, modifier = Modifier.size(26.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (state.activeRoute != null) tr("ACTIVE ROUTE", "مسیر فعال") else "MAPLIBRE NAV",
+                                        color = p.cool,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.1.sp
+                                    )
+                                    Text(
+                                        text = state.activeRoute?.let { "${it.nextDistMeters} m · ${it.nextStreet}" }
+                                            ?: "350 m · Valiasr St",
+                                        color = p.tx,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+
+                            // Edgeless dark vector city grid seamlessly melting into the obsidian card
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 4.dp)) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val road = Color(0xFF232B36)
+                                    val minor = Color(0xFF1A2029)
+                                    drawLine(minor, Offset(w * 0.04f, h * 0.85f), Offset(w * 0.30f, h * 0.14f), strokeWidth = 4.5f)
+                                    drawLine(road, Offset(w * 0.02f, h * 0.56f), Offset(w * 0.96f, h * 0.44f), strokeWidth = 5.5f)
+                                    drawLine(road, Offset(w * 0.64f, h * 0.94f), Offset(w * 0.84f, h * 0.06f), strokeWidth = 4.5f)
+                                    drawLine(minor, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.94f, h * 0.16f), strokeWidth = 3.5f)
+                                    drawLine(minor, Offset(w * 0.68f, h * 0.52f), Offset(w * 0.96f, h * 0.82f), strokeWidth = 3.5f)
+
+                                    val route = Path().apply {
+                                        moveTo(w * 0.47f, h * 0.92f)
+                                        lineTo(w * 0.47f, h * 0.48f)
+                                        lineTo(w * 0.77f, h * 0.37f)
+                                        lineTo(w * 0.81f, h * 0.08f)
+                                    }
+                                    drawPath(route, p.cool.copy(alpha = 0.28f), style = Stroke(14f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                    drawPath(route, p.cool, style = Stroke(4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                                    val arrow = Path().apply {
+                                        moveTo(w * 0.47f, h * 0.57f)
+                                        lineTo(w * 0.41f, h * 0.77f)
+                                        lineTo(w * 0.47f, h * 0.72f)
+                                        lineTo(w * 0.53f, h * 0.77f)
+                                        close()
+                                    }
+                                    drawPath(arrow, p.acc)
+                                }
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
-                                    text = curTrack?.title ?: tr("Media Player", "پخش‌کننده موزیک"),
-                                    color = p.tx,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = state.activeRoute?.let { "${"%.1f".format(it.distanceKm)} km · ${it.etaMinutes} min" }
+                                        ?: "12.4 km · 14 min",
+                                    style = tabularNumberStyle(11f, FontWeight.SemiBold, p.tx2)
                                 )
                                 Text(
-                                    text = curTrack?.artist ?: "Local & USB Audio",
-                                    color = p.tx2,
-                                    fontSize = 11.sp,
-                                    maxLines = 1
+                                    text = "${state.gps.altitudeM.roundToInt()}m · ${state.gps.bearingDeg.roundToInt()}°",
+                                    style = tabularNumberStyle(11f, FontWeight.Bold, p.tx2)
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier.size(34.dp).clip(CircleShape).background(p.track.copy(alpha = 0.7f)).clickable { vm.prevTrack() },
-                                contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Rounded.SkipPrevious, null, tint = p.tx, modifier = Modifier.size(20.dp)) }
+                    }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(p.acc, p.acc.copy(alpha = 0.8f))))
-                                    .clickable { vm.togglePlayPause() },
-                                contentAlignment = Alignment.Center
+                    // NOW PLAYING Card with Neon Synthwave Cover Art
+                    val curTrack = state.tracks.getOrNull(state.currentTrackIndex)
+                    DashCard(
+                        modifier = Modifier.fillMaxWidth().weight(0.88f),
+                        radius = 22.dp,
+                        onClick = { vm.openApp(DashAppId.MEDIA) }
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(15.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("NOW PLAYING", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                                // Bespoke Synthwave Neon Grid Cover Art Canvas
+                                Canvas(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Brush.verticalGradient(listOf(Color(0xFF130B2E), Color(0xFF0A192F))))
+                                ) {
+                                    val w = size.width
+                                    val h = size.height
+                                    // Glowing horizon laser
+                                    drawLine(Color(0xFF48E6FE), Offset(0f, h * 0.52f), Offset(w, h * 0.52f), strokeWidth = 2.5f)
+                                    drawCircle(
+                                        Brush.radialGradient(listOf(Color(0xFFEC4899).copy(alpha = 0.85f), Color.Transparent), Offset(w / 2f, h * 0.45f), w * 0.42f),
+                                        radius = w * 0.42f,
+                                        center = Offset(w / 2f, h * 0.45f)
+                                    )
+                                    // Perspective synthwave grid rays
+                                    for (i in 0..4) {
+                                        val tx = w * (i / 4f)
+                                        drawLine(Color(0xFF48E6FE).copy(alpha = 0.55f), Offset(w / 2f, h * 0.52f), Offset(tx, h), strokeWidth = 1.1f)
+                                    }
+                                    drawLine(Color(0xFFA855F7).copy(alpha = 0.55f), Offset(0f, h * 0.72f), Offset(w, h * 0.72f), strokeWidth = 1f)
+                                    drawLine(Color(0xFFA855F7).copy(alpha = 0.45f), Offset(0f, h * 0.88f), Offset(w, h * 0.88f), strokeWidth = 1f)
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = curTrack?.title?.removeSuffix(" (Demo)") ?: "Midnight Autobahn",
+                                        color = p.tx,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = curTrack?.artist ?: "Arsin Synth",
+                                        color = p.tx2,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    if (state.isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    null,
-                                    tint = p.onAcc,
-                                    modifier = Modifier.size(24.dp)
+                                    Icons.Rounded.SkipPrevious, null, tint = p.tx,
+                                    modifier = Modifier.size(26.dp).clickable { vm.prevTrack() }
+                                )
+                                Spacer(Modifier.width(24.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(p.acc, p.acc.copy(alpha = 0.82f))))
+                                        .clickable { vm.togglePlayPause() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (state.isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        null,
+                                        tint = p.onAcc,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(24.dp))
+                                Icon(
+                                    Icons.Rounded.SkipNext, null, tint = p.tx,
+                                    modifier = Modifier.size(26.dp).clickable { vm.nextTrack() }
                                 )
                             }
-
-                            Box(
-                                modifier = Modifier.size(34.dp).clip(CircleShape).background(p.track.copy(alpha = 0.7f)).clickable { vm.nextTrack() },
-                                contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Rounded.SkipNext, null, tint = p.tx, modifier = Modifier.size(20.dp)) }
                         }
+                    }
+                }
+
+                // 3. Right Compact Landscape Top-Glow Telemetry Stack
+                Column(
+                    modifier = Modifier.weight(0.86f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    val minPsi = state.tpms.tires.minOfOrNull { it.psi } ?: 33.2f
+                    val tpmsOk = minPsi >= state.tpms.lowPsiThreshold
+                    CompactGlowTile(
+                        icon = Icons.Rounded.TireRepair,
+                        title = tr("TPMS", "باد لاستیک"),
+                        value = if (tpmsOk) "${"%.1f".format(minPsi)} PSI" else "LOW PSI!",
+                        accent = if (tpmsOk) p.acc else p.heat,
+                        onClick = { vm.openApp(DashAppId.TPMS) },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                    CompactGlowTile(
+                        icon = Icons.Rounded.Thermostat,
+                        title = tr("OBD / Battery", "دما و باتری"),
+                        value = "${state.obd.coolantTempC}°C · ${"%.1f".format(state.obd.batteryVolts)}V",
+                        accent = p.cool,
+                        onClick = { vm.openApp(DashAppId.DIAG) },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                    CompactGlowTile(
+                        icon = if (state.body.anyDoorOpen) Icons.Rounded.DirectionsCar else Icons.Rounded.LocalGasStation,
+                        title = if (state.body.anyDoorOpen) tr("DOOR OPEN!", "درب باز است!") else tr("Trip A", "مسافت سفر"),
+                        value = if (state.body.anyDoorOpen) tr("Check 206", "بررسی درب‌ها") else "${"%.1f".format(state.trip.tripAKm)} km",
+                        accent = if (state.body.anyDoorOpen) p.heat else p.warn,
+                        onClick = { vm.openApp(if (state.body.anyDoorOpen) DashAppId.DIAG else DashAppId.TRIP) },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                    // 4 Crisp Framed Quick-Launch Action Squares (CarPlay, Sport+, Persian Diag, Kiosk/Theme)
+                    Row(modifier = Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassSquareIcon(
+                            icon = Icons.Rounded.CastConnected,
+                            badgeDot = state.carPlay.airCastRunning || state.carPlay.carlinkitStreaming,
+                            badgeColor = p.heat,
+                            tint = if (state.carPlay.airCastRunning) p.cool else p.tx2,
+                            onClick = { vm.openApp(DashAppId.CARPLAY) },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                        GlassSquareIcon(
+                            icon = Icons.Rounded.Speed,
+                            badgeDot = state.sport.driveMode.id.startsWith("sport"),
+                            badgeColor = p.warn,
+                            tint = Color(state.sport.driveMode.accentHex),
+                            onClick = { vm.openApp(DashAppId.SPORT) },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                        GlassSquareIcon(
+                            icon = Icons.Rounded.Build,
+                            badgeDot = state.obd.connected,
+                            badgeColor = p.acc,
+                            tint = if (state.obd.connected) p.acc else p.tx2,
+                            onClick = { vm.openApp(DashAppId.DIAG) },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                        GlassSquareIcon(
+                            icon = if (state.kiosk.kioskLockActive) Icons.Rounded.Lock else Icons.Rounded.Palette,
+                            badgeDot = state.appUpdate.updateAvailable,
+                            badgeColor = p.heat,
+                            tint = p.tx2,
+                            onClick = { vm.cycleAccentPreset() },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
                     }
                 }
             }
 
-            // 3. Right Top-Glow Telemetry Stack (TPMS / OBD & Battery / Sport & Trip + 4 Quick Pro Launchers)
-            Column(
-                modifier = Modifier.weight(0.84f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                val minPsi = state.tpms.tires.minOfOrNull { it.psi } ?: 32f
-                val tpmsOk = minPsi >= state.tpms.lowPsiThreshold
-                QuickTelemetryTile(
-                    icon = Icons.Rounded.TireRepair,
-                    title = tr("TPMS", "باد لاستیک"),
-                    value = if (tpmsOk) "${"%.1f".format(minPsi)} PSI" else "LOW PSI!",
-                    accent = if (tpmsOk) p.acc else p.heat,
-                    onClick = { vm.openApp(DashAppId.TPMS) },
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                )
-                QuickTelemetryTile(
-                    icon = Icons.Rounded.Thermostat,
-                    title = tr("OBD / Battery", "دما و باتری"),
-                    value = "${state.obd.coolantTempC}°C · ${"%.1f".format(state.obd.batteryVolts)}V",
-                    accent = p.cool,
-                    onClick = { vm.openApp(DashAppId.DIAG) },
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                )
-                QuickTelemetryTile(
-                    icon = if (state.body.anyDoorOpen) Icons.Rounded.DirectionsCar else Icons.Rounded.LocalGasStation,
-                    title = if (state.body.anyDoorOpen) tr("DOOR OPEN!", "درب خودرو باز است!") else tr("Trip A · ${state.sport.driveMode.labelEn}", "سفر · ${state.sport.driveMode.labelFa}"),
-                    value = if (state.body.anyDoorOpen) tr("Check Doors", "بررسی درب‌ها") else "${"%.1f".format(state.trip.tripAKm)} km",
-                    accent = if (state.body.anyDoorOpen) p.heat else p.warn,
-                    onClick = { vm.openApp(if (state.body.anyDoorOpen) DashAppId.DIAG else DashAppId.SPORT) },
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                )
-                // 4 Flagship Quick Action Squares: CarPlay, Sport+ Tune, Persian Diag, Kiosk/Theme
-                Row(modifier = Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    MiniSquareAction(
-                        icon = Icons.Rounded.CastConnected,
-                        active = state.carPlay.airCastRunning || state.carPlay.carlinkitStreaming,
-                        activeColor = p.cool,
-                        onClick = { vm.openApp(DashAppId.CARPLAY) },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
+            // Right Oversized CNC Rotary Dial (Brightness / Gauge Style / Theme)
+            if (showSideKnobs) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.width(220.dp)
+                ) {
+                    OnScreenRotaryDial(
+                        knob = state.rightKnob,
+                        hapticEnabled = state.smartRules.hapticOnScreenKnobs,
+                        onTurn = { vm.actKnob(1, "turn", it) },
+                        onPress = { vm.actKnob(1, "press") },
+                        onHold = { vm.actKnob(1, "hold") },
+                        size = 216.dp
                     )
-                    MiniSquareAction(
-                        icon = Icons.Rounded.Speed,
-                        active = state.sport.driveMode.id.startsWith("sport"),
-                        activeColor = p.heat,
-                        onClick = { vm.openApp(DashAppId.SPORT) },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                    MiniSquareAction(
-                        icon = Icons.Rounded.Build,
-                        active = state.obd.connected,
-                        activeColor = p.acc,
-                        onClick = { vm.openApp(DashAppId.DIAG) },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                    MiniSquareAction(
-                        icon = if (state.kiosk.kioskLockActive) Icons.Rounded.Lock else Icons.Rounded.Palette,
-                        active = true,
-                        activeColor = p.warn,
-                        onClick = { vm.cycleAccentPreset() },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    DashPill(
+                        text = state.accentPreset.labelEn.substringAfter(" "),
+                        backgroundColor = Color(0xFF0E1812),
+                        foregroundColor = p.acc,
+                        borderColor = p.acc.copy(alpha = 0.42f),
+                        icon = Icons.Rounded.FiberManualRecord,
+                        onClick = { vm.cycleAccentPreset() }
                     )
                 }
-            }
-        }
-
-        // Right Machined Rotary Dial (Brightness / Gauge Style / Accent Theme)
-        if (showSideKnobs) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.width(172.dp)
-            ) {
-                OnScreenRotaryDial(
-                    knob = state.rightKnob,
-                    hapticEnabled = state.smartRules.hapticOnScreenKnobs,
-                    onTurn = { vm.actKnob(1, "turn", it) },
-                    onPress = { vm.actKnob(1, "press") },
-                    onHold = { vm.actKnob(1, "hold") },
-                    size = 166.dp
-                )
-                DashPill(
-                    text = state.accentPreset.labelEn.substringAfter(" "),
-                    backgroundColor = Color(0xFF101914),
-                    foregroundColor = p.acc,
-                    borderColor = p.acc.copy(alpha = 0.35f),
-                    icon = Icons.Rounded.FiberManualRecord,
-                    onClick = { vm.cycleAccentPreset() }
-                )
             }
         }
     }
@@ -428,8 +424,9 @@ private fun SpeedometerClusterCard(
     val rawKmh = if (state.obd.connected) state.obd.speedKmh.toFloat() else state.gps.speedKmh
     val shownSpd = if (state.metricUnits) rawKmh.roundToInt() else (rawKmh * 0.621371f).roundToInt()
     val unitLabel = if (state.metricUnits) "km/h" else "mph"
-    val speedFrac = (rawKmh / 220f).coerceIn(0.05f, 1f)
-    val rpmFrac = (state.obd.rpm / state.sport.redlineRpm.toFloat()).coerceIn(0.12f, 1f)
+    // Ensure a sleek minimum idle visual arc so the cluster glows gracefully even parked at 0 km/h
+    val speedFrac = (rawKmh / 220f).coerceIn(0.14f, 1f)
+    val rpmFrac = (state.obd.rpm / state.sport.redlineRpm.toFloat()).coerceIn(0.18f, 1f)
     val primaryCol = if (state.speedWarningActive) p.heat else p.acc
 
     DashCard(
@@ -439,76 +436,65 @@ private fun SpeedometerClusterCard(
         onClick = onCycleStyle
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Centered glowing dot + vehicle name (exact match to flagship mockup!)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(primaryCol))
                 Text(
                     text = state.smartRules.vehicleName.uppercase(),
                     color = p.tx,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.6.sp
                 )
             }
 
-            // Custom Hardware-Accelerated Multi-Layer Bloom Instrument Cluster
+            // Tight, Bold Dual-Arc Neon Bloom Speedometer Cluster
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(228.dp)) {
+                Canvas(modifier = Modifier.size(236.dp)) {
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val strokeW = when (state.speedometerStyle) {
-                        SpeedometerStyle.MODERN_ARC -> 14f
-                        SpeedometerStyle.DUAL_SPORT -> 12f
+                        SpeedometerStyle.MODERN_ARC -> 13f
+                        SpeedometerStyle.DUAL_SPORT -> 11f
                         SpeedometerStyle.MINIMAL_DIGITAL -> 7f
                     }
-                    val inset = 16f
+                    val inset = 12f
                     val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
 
-                    // Subtle calibrated speed tick marks around outer arc
-                    val outerR = size.minDimension / 2f - 4f
-                    for (i in 0..24) {
-                        val deg = 135f + i * (270f / 24f)
-                        val rad = deg * PI / 180.0
-                        val len = if (i % 4 == 0) 9f else 4.5f
-                        drawLine(
-                            color = p.line.copy(alpha = if (i % 4 == 0) 0.7f else 0.35f),
-                            start = Offset(c.x + (outerR * cos(rad)).toFloat(), c.y + (outerR * sin(rad)).toFloat()),
-                            end = Offset(c.x + ((outerR - len) * cos(rad)).toFloat(), c.y + ((outerR - len) * sin(rad)).toFloat()),
-                            strokeWidth = if (i % 4 == 0) 2f else 1.2f
-                        )
-                    }
+                    // Subtle central glow vignette
+                    drawCircle(
+                        brush = Brush.radialGradient(listOf(primaryCol.copy(alpha = 0.08f), Color.Transparent), c, size.minDimension * 0.45f),
+                        radius = size.minDimension * 0.45f,
+                        center = c
+                    )
 
                     // Outer Speed Track
                     drawArc(
-                        color = p.track.copy(alpha = 0.7f),
-                        startAngle = 135f,
-                        sweepAngle = 270f,
+                        color = Color(0xFF1A2029),
+                        startAngle = 140f,
+                        sweepAngle = 260f,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
                         style = Stroke(width = strokeW, cap = StrokeCap.Round)
                     )
-                    // Outer Speed Neon Bloom (wide halo)
+                    // Outer Speed Wide Neon Bloom
                     drawArc(
-                        color = primaryCol.copy(alpha = 0.18f),
-                        startAngle = 135f,
-                        sweepAngle = 270f * speedFrac,
+                        color = primaryCol.copy(alpha = 0.20f),
+                        startAngle = 140f,
+                        sweepAngle = 260f * speedFrac,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
-                        style = Stroke(width = strokeW + 14f, cap = StrokeCap.Round)
+                        style = Stroke(width = strokeW + 16f, cap = StrokeCap.Round)
                     )
-                    // Outer Speed Active Core Sweep
+                    // Outer Speed Core Sweep
                     drawArc(
-                        brush = Brush.sweepGradient(listOf(primaryCol, p.cool, primaryCol)),
-                        startAngle = 135f,
-                        sweepAngle = 270f * speedFrac,
+                        brush = Brush.linearGradient(listOf(primaryCol, p.cool)),
+                        startAngle = 140f,
+                        sweepAngle = 260f * speedFrac,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
@@ -517,22 +503,22 @@ private fun SpeedometerClusterCard(
 
                     // Inner Glowing Cyan RPM Tachometer Arc
                     if (state.speedometerStyle != SpeedometerStyle.MINIMAL_DIGITAL) {
-                        val rInset = inset + 24f
+                        val rInset = inset + 22f
                         val rSize = Size(size.width - rInset * 2, size.height - rInset * 2)
                         val rpmCol = if (rpmFrac > 0.85f) p.heat else p.cool
                         drawArc(
-                            color = p.track.copy(alpha = 0.55f),
-                            startAngle = 145f,
-                            sweepAngle = 250f,
+                            color = Color(0xFF161C24),
+                            startAngle = 148f,
+                            sweepAngle = 244f,
                             useCenter = false,
                             topLeft = Offset(rInset, rInset),
                             size = rSize,
                             style = Stroke(width = 8f, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            color = rpmCol.copy(alpha = 0.22f),
-                            startAngle = 145f,
-                            sweepAngle = 250f * rpmFrac,
+                            color = rpmCol.copy(alpha = 0.24f),
+                            startAngle = 148f,
+                            sweepAngle = 244f * rpmFrac,
                             useCenter = false,
                             topLeft = Offset(rInset, rInset),
                             size = rSize,
@@ -540,8 +526,8 @@ private fun SpeedometerClusterCard(
                         )
                         drawArc(
                             color = rpmCol,
-                            startAngle = 145f,
-                            sweepAngle = 250f * rpmFrac,
+                            startAngle = 148f,
+                            sweepAngle = 244f * rpmFrac,
                             useCenter = false,
                             topLeft = Offset(rInset, rInset),
                             size = rSize,
@@ -553,26 +539,21 @@ private fun SpeedometerClusterCard(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "$shownSpd",
-                        style = tabularNumberStyle(62f, FontWeight.ExtraBold, if (state.speedWarningActive) p.heat else p.tx)
+                        style = tabularNumberStyle(68f, FontWeight.ExtraBold, if (state.speedWarningActive) p.heat else p.tx)
                     )
-                    Text(unitLabel, color = p.tx2, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(unitLabel, color = p.tx2, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "${state.obd.rpm} RPM · GEAR ${state.obd.gear}",
-                    style = tabularNumberStyle(12f, FontWeight.Bold, p.tx)
-                )
-                DashPill(
-                    text = "${state.sport.driveMode.labelEn} ›",
-                    backgroundColor = Color(state.sport.driveMode.accentHex).copy(alpha = 0.2f),
-                    foregroundColor = Color(state.sport.driveMode.accentHex),
-                    onClick = onOpenSport
+                    style = tabularNumberStyle(13f, FontWeight.Bold, p.tx),
+                    modifier = Modifier.clickable { onOpenSport() }
                 )
             }
         }
@@ -580,7 +561,7 @@ private fun SpeedometerClusterCard(
 }
 
 @Composable
-private fun QuickTelemetryTile(
+private fun CompactGlowTile(
     icon: ImageVector,
     title: String,
     value: String,
@@ -596,37 +577,47 @@ private fun QuickTelemetryTile(
         onClick = onClick
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.Center
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(icon, null, tint = accent, modifier = Modifier.size(16.dp))
-                Text(title, color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+                Text(title, color = p.tx2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(4.dp))
-            Text(value, style = tabularNumberStyle(18f, FontWeight.ExtraBold, p.tx), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Text(value, style = tabularNumberStyle(22f, FontWeight.ExtraBold, p.tx), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun MiniSquareAction(
+private fun GlassSquareIcon(
     icon: ImageVector,
-    active: Boolean,
-    activeColor: Color,
+    badgeDot: Boolean,
+    badgeColor: Color,
+    tint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val p = LocalDashPalette.current
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(if (active) activeColor.copy(alpha = 0.16f) else Color(0xFF13171D))
-            .border(1.dp, if (active) activeColor.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f), shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF181D24), Color(0xFF0E1217))))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, null, tint = if (active) activeColor else p.tx2, modifier = Modifier.size(21.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        if (badgeDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(badgeColor)
+            )
+        }
     }
 }

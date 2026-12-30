@@ -165,26 +165,15 @@ fun StatusBar(
                     val spd = if (state.obd.connected) state.obd.speedKmh else state.gps.speedKmh.toInt()
                     val unit = if (state.metricUnits) "km/h" else "mph"
                     val displaySpd = if (state.metricUnits) spd else (spd * 0.621371f).toInt()
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(p.track.copy(alpha = 0.8f))
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "$displaySpd",
-                            style = tabularNumberStyle(15f, FontWeight.ExtraBold, p.acc)
+                            text = "$displaySpd $unit",
+                            style = tabularNumberStyle(16f, FontWeight.ExtraBold, p.tx)
                         )
-                        Spacer(Modifier.width(4.dp))
-                        Text(text = unit, color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        if (state.obd.connected) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "${state.obd.rpm} RPM",
-                                style = tabularNumberStyle(12f, FontWeight.Bold, p.cool)
-                            )
-                        }
+                        Text(
+                            text = "${state.obd.rpm} RPM",
+                            style = tabularNumberStyle(15f, FontWeight.Bold, p.tx2)
+                        )
                     }
                 }
             }
@@ -196,15 +185,35 @@ fun StatusBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Voice quick trigger
-            Icon(
-                imageVector = Icons.Rounded.Mic,
-                contentDescription = "Voice",
-                tint = if (state.assistantListening) p.cool else p.tx2,
+            // "Hey Arsin" Always-Listening Voice Indicator
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .size(19.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (state.assistantListening) p.cool.copy(alpha = 0.25f) else Color.Transparent)
                     .clickable { onStartVoice() }
-            )
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = "Hey Arsin Voice",
+                    tint = when {
+                        state.assistantListening -> p.cool
+                        state.assistantWakeActive -> p.acc
+                        else -> p.tx2
+                    },
+                    modifier = Modifier.size(18.dp)
+                )
+                if (state.assistantWakeActive || state.assistantListening) {
+                    Text(
+                        text = "Arsin",
+                        color = if (state.assistantListening) p.cool else p.acc,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
 
             // Day / Night quick switch
             Icon(

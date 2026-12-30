@@ -1,5 +1,6 @@
 package ir.arsin.ultimatecardash.ui.chrome
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,21 +14,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,9 +51,9 @@ import ir.arsin.ultimatecardash.core.tr
 fun VolumeHudOverlay(state: DashUiState, modifier: Modifier = Modifier) {
     val p = LocalDashPalette.current
     DashCard(
-        modifier = modifier.width(290.dp),
+        modifier = modifier.width(300.dp),
         radius = 22.dp,
-        backgroundColor = p.card
+        topAccentBar = if (state.muted) p.heat else p.acc
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -82,6 +92,10 @@ fun VolumeHudOverlay(state: DashUiState, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Live **"Hey Arsin" (`هی آرسین`)** Voice Assistant Overlay with 9-bar real-time RMS audio waveform
+ * and bilingual Persian + English 1-tap voice command test pills!
+ */
 @Composable
 fun AssistantBannerOverlay(
     state: DashUiState,
@@ -90,28 +104,48 @@ fun AssistantBannerOverlay(
     modifier: Modifier = Modifier
 ) {
     val p = LocalDashPalette.current
-    DashCard(
-        modifier = modifier.fillMaxWidth(0.75f),
-        radius = 24.dp,
-        backgroundColor = p.card,
-        borderColor = p.cool
-    ) {
+    val rms = state.assistantRmsLevel.coerceIn(0.08f, 1f)
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        DashCard(
+            modifier = modifier.fillMaxWidth(0.76f),
+            radius = 24.dp,
+            topAccentBar = p.cool,
+            borderColor = p.cool.copy(alpha = 0.75f)
+        ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Rounded.Mic, contentDescription = null, tint = p.cool, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(10.dp))
                     Text(
-                        text = if (state.assistantListening) tr("Listening · \"Hey Peregrine\"", "در حال شنیدن · دستور بدهید")
-                        else tr("Peregrine Voice Assistant", "دستیار صوتی پرگرین"),
+                        text = if (state.assistantListening) "Arsin · در حال شنیدن («Hey Arsin / هی آرسین»)"
+                        else "دستیار صوتی آرسین (Hey Arsin)",
                         color = p.cool,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
+                    // 9-bar live audio RMS visualizer driven directly by Android SpeechRecognizer RMS dB!
+                    if (state.assistantListening) {
+                        Canvas(modifier = Modifier.size(width = 76.dp, height = 22.dp)) {
+                            val weights = floatArrayOf(0.35f, 0.65f, 0.90f, 0.55f, 1.0f, 0.60f, 0.85f, 0.50f, 0.32f)
+                            val gap = size.width / weights.size
+                            weights.forEachIndexed { idx, w ->
+                                val h = (size.height * (0.22f + rms * 0.78f * w)).coerceIn(4f, size.height)
+                                val x = gap * idx + gap / 2f
+                                drawLine(
+                                    brush = Brush.verticalGradient(listOf(p.cool, p.acc)),
+                                    start = Offset(x, (size.height - h) / 2f),
+                                    end = Offset(x, (size.height + h) / 2f),
+                                    strokeWidth = 4.5f,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
                 }
                 Icon(
                     Icons.Rounded.Close,
@@ -126,12 +160,93 @@ fun AssistantBannerOverlay(
             if (state.assistantReply.isNotBlank()) {
                 Text(text = state.assistantReply, color = p.acc, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DashPill("Play music", p.track, p.tx, onClick = { onQuickVoiceCommand("Play music") })
-                DashPill("Radio 94.7", p.track, p.tx, onClick = { onQuickVoiceCommand("FM 94.7") })
-                DashPill("Temp 21", p.track, p.tx, onClick = { onQuickVoiceCommand("Set temperature 21") })
-                DashPill("Lights On", p.track, p.tx, onClick = { onQuickVoiceCommand("Turn on lights") })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val quickCmds = listOf(
+                    "هی آرسین وضعیت ماشین" to "وضعیت ماشین",
+                    "هی آرسین حالت اسپرت" to "حالت اسپرت",
+                    "هی آرسین خطایابی کن" to "خطایابی دیاگ",
+                    "Hey Arsin open CarPlay" to "اپل کارپلی",
+                    "Hey Arsin check updates" to "چک آپدیت",
+                    "دما ۲۱" to "کولر ۲۱°"
+                )
+                items(quickCmds) { (cmd, label) ->
+                    DashPill(label, p.track, p.tx, onClick = { onQuickVoiceCommand(cmd) })
+                }
             }
+        }
+        }
+    }
+}
+
+/**
+ * Unobtrusive OTA Update Prompt Banner (only shown when GitHub Releases has a newer version,
+ * and NEVER installs without explicit user tap!).
+ */
+@Composable
+fun AppUpdateBannerOverlay(
+    state: DashUiState,
+    onInstallClick: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalDashPalette.current
+    val upd = state.appUpdate
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        DashCard(
+            modifier = modifier.fillMaxWidth(0.72f),
+            radius = 20.dp,
+            topAccentBar = p.acc,
+            borderColor = p.acc.copy(alpha = 0.7f)
+        ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.SystemUpdate, null, tint = p.acc, modifier = Modifier.size(24.dp))
+                    Column {
+                        Text(
+                            text = "آپدیت جدید ArsinUltimateCarDash (${upd.latestVersion}) آماده است!",
+                            color = p.tx,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (upd.downloading) upd.statusText
+                            else "نصب مستقیم روی نسخه فعلی بدون پاک شدن تنظیمات (${"%.1f".format(upd.apkSizeMb)} MB)",
+                            color = p.tx2,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!upd.downloading) {
+                        DashActionButton(
+                            label = "دانلود و نصب",
+                            accent = true,
+                            height = 36.dp,
+                            onClick = onInstallClick
+                        )
+                    }
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = p.tx2,
+                        modifier = Modifier.size(20.dp).clickable { onDismiss() }
+                    )
+                }
+            }
+            if (upd.downloading) {
+                LinearProgressIndicator(
+                    progress = { upd.downloadProgressPct / 100f },
+                    color = p.acc,
+                    trackColor = p.track,
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                )
+            }
+        }
         }
     }
 }
@@ -160,8 +275,8 @@ fun SafetyNoticeOverlay(onAccept: () -> Unit) {
                 )
                 Text(
                     text = tr(
-                        "Always keep your eyes on the road and obey local traffic laws. Use steering wheel controls or voice commands while driving.",
-                        "همواره توجه خود را به جاده معطوف کنید و از دکمه‌های فرمان یا دستورات صوتی حین حرکت استفاده نمایید."
+                        "Always keep your eyes on the road and obey local traffic laws. Use steering wheel controls or \"Hey Arsin\" voice commands while driving.",
+                        "همواره توجه خود را به جاده معطوف کنید و حین رانندگی از دکمه‌های فرمان یا دستیار صوتی «هی آرسین» استفاده نمایید."
                     ),
                     color = p.tx2,
                     fontSize = 14.sp,

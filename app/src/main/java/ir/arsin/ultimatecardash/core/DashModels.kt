@@ -314,20 +314,45 @@ data class CarPlayHubState(
     val mode: CarPlayMode = CarPlayMode.WIRELESS_AIRCAST,
     val nativeAppName: String? = null,
     val nativeAppPackage: String? = null,
+    val thirdPartyAirPlayName: String? = null,
+    val thirdPartyAirPlayPkg: String? = null,
     val carlinkitConnected: Boolean = false,
     val carlinkitDeviceInfo: String = "دانگل متصل نیست (VID 0x1314)",
     val carlinkitStreaming: Boolean = false,
     val airCastRunning: Boolean = false,
     val airCastUrl: String = "http://192.168.43.1:8765",
     val airCastPort: Int = 8765,
+    val airPlayPort: Int = 7000,
     val airCastMdnsActive: Boolean = false,
+    val airPlayBonjourActive: Boolean = false,
     val airCastConnectedClient: String? = null,
+    val liveCastFrameBytes: ByteArray? = null,
+    val liveCastFrameSeq: Int = 0,
+    val liveCastVideoUrl: String? = null,
     val showCarPlaySidebar: Boolean = true,
     val wirelessAutoConnect: Boolean = true,
     val siriListening: Boolean = false,
     val logs: List<String> = listOf(
-        "CarPlay Hub v2.0 آماده — پشتیبانی همزمان از مانیتورهای با چیپ MFi، دانگل Carlinkit و حالت بی‌سیم AirCast"
+        "CarPlay & AirPlay Pro v2.1 آماده — پشتیبانی از چیپ MFi، دانگل Carlinkit H.264، سرویس Bonjour AirPlay و وب‌اپ استریم زنده آیفون"
     )
+)
+
+@Immutable
+data class AppUpdateState(
+    val currentVersion: String = "2.1.0",
+    val latestVersion: String = "",
+    val updateAvailable: Boolean = false,
+    val checking: Boolean = false,
+    val downloading: Boolean = false,
+    val downloadProgressPct: Int = 0,
+    val apkAssetName: String = "",
+    val apkDownloadUrl: String = "",
+    val apkSizeMb: Float = 0f,
+    val releaseNotes: String = "",
+    val downloadedApkPath: String = "",
+    val statusText: String = "آماده بررسی آپدیت از GitHub Releases",
+    val errorMessage: String = "",
+    val bannerDismissed: Boolean = false
 )
 
 enum class SportDriveMode(
@@ -847,10 +872,14 @@ data class DashUiState(
     val toastMessage: String = "",
     val alertMessage: String = "",
     val speedWarningActive: Boolean = false,
+    val assistantWakeWordEnabled: Boolean = true,
+    val assistantWakeActive: Boolean = false,
     val assistantListening: Boolean = false,
+    val assistantRmsLevel: Float = 0f,
     val assistantTranscript: String = "",
     val assistantReply: String = "",
     val llmEndpointUrl: String = "",
+    val appUpdate: AppUpdateState = AppUpdateState(),
     val parkSafetyLockEnabled: Boolean = false,
     val dashcamRecording: Boolean = false,
     val leftDialConnected: Boolean = false,

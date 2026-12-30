@@ -13,7 +13,6 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.view.Surface
 import ir.arsin.ultimatecardash.core.CarPlayHubState
@@ -24,12 +23,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
+import java.net.URLDecoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -114,14 +114,29 @@ object CarlinkitProtocolCodec {
 }
 
 /**
- * 3-Tier Wireless Apple CarPlay Engine:
+ * Callbacks from the iPhone Live Companion Web App & Native AirPlay Receiver straight into DashViewModel!
+ */
+interface AirPlayCompanionCallbacks {
+    fun onRemoteCommand(cmd: String)
+    fun onRemoteNavigate(destination: String)
+    fun onRemoteCastVideoUrl(videoUrl: String)
+    fun getCarStatusJson(): String
+}
+
+/**
+ * Upgraded 3-Tier Wireless Apple CarPlay & AirPlay Live Cast Pro Engine (v2.1.0):
  * 1) Hardware MFi Chip Head Units -> Detects & launches native ZLINK5 / TLink5 / CarLink / SpeedPlay / CarLetter.
  * 2) Chip-less Head Units + Carlinkit USB Dongle -> Native USB 0x1314 driver + Hardware MediaCodec H.264 on SurfaceView.
- * 3) Zero-Chip / Zero-Dongle Head Units -> Local Wi-Fi AirCast Companion Receiver (HTTP + NSD mDNS) + CarPlay Glass Dock.
+ * 3) Zero-Chip AirPlay & Live Cast Pro:
+ *    - Real Apple Bonjour `_airplay._tcp.` & `_raop._tcp.` mDNS advertisement + AirPlay HTTP Server (port 7000)
+ *      supporting native iPhone AirPlay Photos (`/photo`) & Video URL Casting (`/play`)!
+ *    - Full Interactive iPhone Companion Web App + Live JPEG/Camera/Screen Streamer (port 8765) paired by 1-Scan QR Code!
+ *    - 1-Tap Bridge to installed FairPlay AirPlay receivers (`AirScreen` / `AirReceiver` / `AirPin`) if present.
  */
 class CarPlayWirelessEngine(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val callbacks: AirPlayCompanionCallbacks,
     private val onStateUpdate: (CarPlayHubState) -> Unit
 ) {
     companion object {
@@ -136,6 +151,12 @@ class CarPlayWirelessEngine(
             "com.autolink.carplay" to "AutoLink CarPlay",
             "cn.manstep.phonemirrorBox" to "AutoKit Box Engine"
         )
+        private val THIRD_PARTY_AIRPLAY_PACKAGES = listOf(
+            "com.ionitech.airscreen" to "AirScreen (AirPlay/Cast)",
+            "com.softmedia.receiver" to "AirReceiver Pro",
+            "com.waxrain.airplayer" to "AirPin PRO",
+            "net.easyconn.carman" to "CarbitLink Mirror"
+        )
     }
 
     private var state = CarPlayHubState()
@@ -145,15 +166,19 @@ class CarPlayWirelessEngine(
     private var epOut: UsbEndpoint? = null
     private var videoCodec: MediaCodec? = null
     private var carlinkitJob: Job? = null
-    private var airCastServerSocket: ServerSocket? = null
-    private var airCastJob: Job? = null
+
+    private var companionSocket: ServerSocket? = null
+    private var airPlaySocket: ServerSocket? = null
+    private var companionJob: Job? = null
+    private var airPlayJob: Job? = null
     private var nsdManager: NsdManager? = null
-    private var nsdListener: NsdManager.RegistrationListener? = null
+    private val nsdListeners = mutableListOf<NsdManager.RegistrationListener>()
 
     fun inspectEnvironment(): CarPlayHubState {
         val pm = context.packageManager
         val installed = runCatching { pm.getInstalledApplications(0).map { it.packageName }.toSet() }.getOrDefault(emptySet())
         val foundNative = NATIVE_CARPLAY_PACKAGES.firstOrNull { it.first in installed }
+        val foundAirPlay = THIRD_PARTY_AIRPLAY_PACKAGES.firstOrNull { it.first in installed }
         val usbDongle = findCarlinkitUsbDevice()
         val ip = resolveLocalIpv4()
         val preferredMode = when {
@@ -165,6 +190,8 @@ class CarPlayWirelessEngine(
             mode = preferredMode,
             nativeAppName = foundNative?.second,
             nativeAppPackage = foundNative?.first,
+            thirdPartyAirPlayName = foundAirPlay?.second,
+            thirdPartyAirPlayPkg = foundAirPlay?.first,
             carlinkitConnected = usbDongle != null,
             carlinkitDeviceInfo = usbDongle?.let {
                 "${it.productName ?: "Carlinkit CCPA"} (VID:%04X PID:%04X)".format(it.vendorId, it.productId)
@@ -185,14 +212,28 @@ class CarPlayWirelessEngine(
         onStateUpdate(state)
     }
 
+    fun clearLiveCastFrame() {
+        state = state.copy(liveCastFrameBytes = null, liveCastVideoUrl = null)
+        onStateUpdate(state)
+    }
+
     /** Tier 1: Launch native MFi hardware CarPlay engine (ZLINK5 / TLink5 / CarLink / SpeedPlay) */
     fun launchNativeChipCarPlay(): Boolean {
         val pkg = state.nativeAppPackage ?: return false
+        return launchPkg(pkg, "اجرای مستقیم چیپ CarPlay مانیتور: ${state.nativeAppName}")
+    }
+
+    fun launchThirdPartyAirPlay(): Boolean {
+        val pkg = state.thirdPartyAirPlayPkg ?: return false
+        return launchPkg(pkg, "اجرای گیرنده AirPlay نصب‌شده: ${state.thirdPartyAirPlayName}")
+    }
+
+    private fun launchPkg(pkg: String, logMsg: String): Boolean {
         val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             context.startActivity(intent)
-            pushLog("اجرای مستقیم چیپ CarPlay مانیتور: ${state.nativeAppName}")
+            pushLog(logMsg)
             true
         }.getOrDefault(false)
     }
@@ -242,11 +283,8 @@ class CarPlayWirelessEngine(
             epIn = inEp
             epOut = outEp
 
-            if (surface != null) {
-                setupH264Decoder(surface, width, height)
-            }
+            if (surface != null) setupH264Decoder(surface, width, height)
 
-            // Send Carlinkit OPEN + Wireless Wi-Fi/BT Trigger
             val openPkt = CarlinkitProtocolCodec.buildOpenPacket(width, height, 60)
             conn.bulkTransfer(outEp, openPkt, openPkt.size, 1500)
             delay(150)
@@ -254,9 +292,8 @@ class CarPlayWirelessEngine(
             conn.bulkTransfer(outEp, wifiCmd, wifiCmd.size, 1000)
 
             state = state.copy(carlinkitConnected = true, carlinkitStreaming = true)
-            pushLog("Carlinkit H.264 آماده و در حال انتظار برای اتصال بی‌سیم آیفون (Wi-Fi/BT)...")
+            pushLog("Carlinkit H.264 آماده — در انتظار اتصال بی‌سیم آیفون...")
 
-            // Heartbeat loop
             val hbJob = launch {
                 val hb = CarlinkitProtocolCodec.buildHeartbeatPacket()
                 while (isActive && usbConnection != null) {
@@ -279,10 +316,9 @@ class CarPlayWirelessEngine(
                             offset += chunk
                         }
                         if (hdr.msgType == CarlinkitProtocolCodec.MSG_VIDEO_DATA && offset > 20) {
-                            // Carlinkit prepends 20-byte video metadata header before Annex-B H.264 NALU
                             feedH264ToCodec(payload, 20, offset - 20)
                         } else if (hdr.msgType == CarlinkitProtocolCodec.MSG_PLUGGED) {
-                            pushLog("آیفون به Carlinkit متصل شد — استریم Apple CarPlay فعال ✓")
+                            pushLog("آیفون متصل شد — استریم Apple CarPlay ۶۰ فریم فعال ✓")
                         }
                     }
                 }
@@ -355,42 +391,55 @@ class CarPlayWirelessEngine(
     }
 
     /**
-     * Tier 3: Zero-Chip, Zero-Dongle Wireless AirCast Companion & mDNS Receiver.
-     * Lets any iPhone connect on the same Hotspot/Wi-Fi to control music/maps/Siri or mirror via browser!
+     * Tier 3 (Upgraded v2.1.0): Arsin AirPlay & Live Cast Pro!
+     * - Starts Real Apple AirPlay HTTP Server (port 7000) + Bonjour `_airplay._tcp.` & `_raop._tcp.` discovery
+     *   (handles native iPhone AirPlay Photos & AirPlay Video URL Casting!).
+     * - Starts Interactive iPhone Companion & Live Frame Streamer Web App (port 8765) paired via QR Code!
      */
     fun toggleAirCastServer() {
-        if (state.airCastRunning) {
-            stopAirCastServer()
-        } else {
-            startAirCastServer()
-        }
+        if (state.airCastRunning) stopAirCastServer() else startAirCastServer()
     }
 
     fun startAirCastServer() {
         stopAirCastServer()
         val ip = resolveLocalIpv4()
-        val port = state.airCastPort
-        registerMdns(port)
-        airCastJob = scope.launch(Dispatchers.IO) {
-            val server = runCatching { ServerSocket(port) }.getOrNull() ?: run {
-                pushLog("پورت $port اشغال است — شبکه Wi-Fi/Hotspot را بررسی کنید.")
+        val companionPort = state.airCastPort
+        val airPlayPort = state.airPlayPort
+
+        registerBonjourServices(companionPort, airPlayPort)
+
+        // 1) Interactive iPhone Companion & Live Stream Server (port 8765)
+        companionJob = scope.launch(Dispatchers.IO) {
+            val server = runCatching { ServerSocket(companionPort) }.getOrNull() ?: run {
+                pushLog("پورت $companionPort اشغال است — شبکه Wi-Fi/Hotspot را بررسی کنید.")
                 return@launch
             }
-            airCastServerSocket = server
-            state = state.copy(airCastRunning = true, airCastUrl = "http://$ip:$port")
-            pushLog("گیرنده بی‌سیم AirCast روی http://$ip:$port فعال شد ✓")
+            companionSocket = server
+            state = state.copy(airCastRunning = true, airCastUrl = "http://$ip:$companionPort")
+            pushLog("AirPlay Pro & iPhone Live Companion روی http://$ip:$companionPort فعال شد ✓")
             while (isActive && !server.isClosed) {
                 val client = runCatching { server.accept() }.getOrNull() ?: break
                 launch {
                     runCatching {
-                        val reader = BufferedReader(InputStreamReader(client.getInputStream()))
-                        val reqLine = reader.readLine().orEmpty()
                         val peerIp = client.inetAddress?.hostAddress ?: "iPhone"
-                        if (state.airCastConnectedClient == null) {
-                            state = state.copy(airCastConnectedClient = "iPhone ($peerIp)")
-                            onStateUpdate(state)
-                        }
-                        writeCompanionHtmlResponse(client.getOutputStream(), reqLine)
+                        handleCompanionHttpClient(client.getInputStream(), client.getOutputStream(), peerIp)
+                    }
+                    runCatching { client.close() }
+                }
+            }
+        }
+
+        // 2) Native Apple AirPlay HTTP Receiver (port 7000: /server-info, /photo, /play, /stop)
+        airPlayJob = scope.launch(Dispatchers.IO) {
+            val server = runCatching { ServerSocket(airPlayPort) }.getOrNull() ?: return@launch
+            airPlaySocket = server
+            pushLog("گیرنده AirPlay Bonjour (پورت $airPlayPort) برای عکس و ویدیوی آیفون فعال شد ✓")
+            while (isActive && !server.isClosed) {
+                val client = runCatching { server.accept() }.getOrNull() ?: break
+                launch {
+                    runCatching {
+                        val peerIp = client.inetAddress?.hostAddress ?: "iPhone AirPlay"
+                        handleAirPlayHttpClient(client.getInputStream(), client.getOutputStream(), peerIp)
                     }
                     runCatching { client.close() }
                 }
@@ -399,60 +448,294 @@ class CarPlayWirelessEngine(
     }
 
     fun stopAirCastServer() {
-        airCastJob?.cancel()
-        runCatching { airCastServerSocket?.close() }
-        airCastServerSocket = null
-        unregisterMdns()
-        state = state.copy(airCastRunning = false, airCastMdnsActive = false, airCastConnectedClient = null)
+        companionJob?.cancel()
+        airPlayJob?.cancel()
+        runCatching { companionSocket?.close() }
+        runCatching { airPlaySocket?.close() }
+        companionSocket = null
+        airPlaySocket = null
+        unregisterBonjourServices()
+        state = state.copy(
+            airCastRunning = false,
+            airCastMdnsActive = false,
+            airPlayBonjourActive = false,
+            airCastConnectedClient = null,
+            liveCastFrameBytes = null
+        )
         onStateUpdate(state)
     }
 
-    private fun writeCompanionHtmlResponse(out: OutputStream, reqLine: String) {
-        val body = """
-            <!doctype html><html dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>Arsin CarPlay AirCast</title>
-            <style>body{background:#07090D;color:#fff;font-family:-apple-system,sans-serif;text-align:center;padding:24px}
-            .card{background:#141820;border:1px solid #2b3445;border-radius:20px;padding:20px;max-width:420px;margin:auto}
-            h2{color:#7BC96A}p{color:#9EA6B2;font-size:14px}</style></head>
-            <body><div class="card"><h2>Arsin CarPlay AirCast ✓</h2>
-            <p>آیفون شما با موفقیت به مانیتور ArsinUltimateCarDash متصل شد.</p>
-            <p>صدا و تماس‌ها از طریق بلوتوث HFP/AVRCP و مسیرها روی صفحه نمایش خودرو هماهنگ هستند.</p>
-            <p style="font-size:11px;color:#48E6FE">Request: ${reqLine.take(40)}</p></div></body></html>
-        """.trimIndent().toByteArray(Charsets.UTF_8)
-        val header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-        out.write(header.toByteArray(Charsets.US_ASCII))
-        out.write(body)
+    private fun readHttpRequest(input: InputStream): Triple<String, Map<String, String>, ByteArray>? {
+        val headerBuf = ByteArrayOutputStream()
+        var b: Int
+        var prev = 0
+        var prev2 = 0
+        var prev3 = 0
+        while (true) {
+            b = input.read()
+            if (b == -1) return null
+            headerBuf.write(b)
+            if (prev3 == '\r'.code && prev2 == '\n'.code && prev == '\r'.code && b == '\n'.code) break
+            if (headerBuf.size() > 16384) break
+            prev3 = prev2; prev2 = prev; prev = b
+        }
+        val headerText = headerBuf.toString("ISO-8859-1")
+        val lines = headerText.split("\r\n").filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return null
+        val reqLine = lines[0]
+        val headers = mutableMapOf<String, String>()
+        for (i in 1 until lines.size) {
+            val sep = lines[i].indexOf(':')
+            if (sep > 0) {
+                headers[lines[i].substring(0, sep).trim().lowercase()] = lines[i].substring(sep + 1).trim()
+            }
+        }
+        val contentLen = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 6_000_000) ?: 0
+        val body = ByteArray(contentLen)
+        var read = 0
+        while (read < contentLen) {
+            val n = input.read(body, read, contentLen - read)
+            if (n <= 0) break
+            read += n
+        }
+        return Triple(reqLine, headers, if (read == contentLen) body else body.copyOf(read))
+    }
+
+    private fun handleAirPlayHttpClient(input: InputStream, out: OutputStream, peerIp: String) {
+        val req = readHttpRequest(input) ?: return
+        val (reqLine, _, body) = req
+        val parts = reqLine.split(" ")
+        val path = parts.getOrNull(1)?.substringBefore('?') ?: "/"
+
+        if (state.airCastConnectedClient == null) {
+            state = state.copy(airCastConnectedClient = "AirPlay ($peerIp)")
+            onStateUpdate(state)
+        }
+
+        when {
+            path == "/server-info" || path == "/info" -> {
+                val plist = """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                    <plist version="1.0"><dict>
+                      <key>deviceid</key><string>AA:52:53:49:4E:01</string>
+                      <key>features</key><integer>119</integer>
+                      <key>model</key><string>AppleTV3,2</string>
+                      <key>protovers</key><string>1.0</string>
+                      <key>srcvers</key><string>220.68</string>
+                    </dict></plist>
+                """.trimIndent()
+                sendHttp(out, "200 OK", "text/x-apple-plist+xml", plist.toByteArray(Charsets.UTF_8))
+            }
+            path == "/photo" && body.size > 100 -> {
+                state = state.copy(
+                    airCastConnectedClient = "AirPlay Photo ($peerIp)",
+                    liveCastFrameBytes = body,
+                    liveCastFrameSeq = state.liveCastFrameSeq + 1
+                )
+                onStateUpdate(state)
+                pushLog("عکس زنده از AirPlay آیفون دریافت و نمایش داده شد (${body.size / 1024} KB) ✓")
+                sendHttp(out, "200 OK", "text/plain", ByteArray(0))
+            }
+            path == "/play" -> {
+                val txt = String(body, Charsets.UTF_8)
+                val loc = txt.lines().firstOrNull { it.startsWith("Content-Location:", true) }
+                    ?.substringAfter(":")?.trim().orEmpty()
+                if (loc.startsWith("http")) {
+                    state = state.copy(liveCastVideoUrl = loc)
+                    pushLog("ویدیوی AirPlay دریافت شد: ${loc.take(48)}...")
+                    callbacks.onRemoteCastVideoUrl(loc)
+                }
+                sendHttp(out, "200 OK", "text/plain", ByteArray(0))
+            }
+            path == "/stop" -> {
+                clearLiveCastFrame()
+                sendHttp(out, "200 OK", "text/plain", ByteArray(0))
+            }
+            else -> sendHttp(out, "200 OK", "text/plain", ByteArray(0))
+        }
+    }
+
+    private fun handleCompanionHttpClient(input: InputStream, out: OutputStream, peerIp: String) {
+        val req = readHttpRequest(input) ?: return
+        val (reqLine, _, body) = req
+        val parts = reqLine.split(" ")
+        val method = parts.getOrNull(0) ?: "GET"
+        val rawPath = parts.getOrNull(1) ?: "/"
+        val path = rawPath.substringBefore('?')
+
+        if (state.airCastConnectedClient == null) {
+            state = state.copy(airCastConnectedClient = "iPhone ($peerIp)")
+            onStateUpdate(state)
+        }
+
+        when {
+            path == "/api/status" -> {
+                sendHttp(out, "200 OK", "application/json; charset=utf-8", callbacks.getCarStatusJson().toByteArray(Charsets.UTF_8))
+            }
+            path == "/api/frame" && method == "POST" && body.size > 200 -> {
+                state = state.copy(
+                    airCastConnectedClient = "Live Cast ($peerIp)",
+                    liveCastFrameBytes = body,
+                    liveCastFrameSeq = state.liveCastFrameSeq + 1
+                )
+                onStateUpdate(state)
+                sendHttp(out, "200 OK", "text/plain", "OK".toByteArray())
+            }
+            path == "/api/cmd" -> {
+                val form = parseForm(String(body, Charsets.UTF_8))
+                val cmd = form["cmd"] ?: rawPath.substringAfter("cmd=", "").substringBefore('&')
+                if (cmd.isNotBlank()) {
+                    callbacks.onRemoteCommand(cmd)
+                    pushLog("فرمان زنده از آیفون: $cmd")
+                }
+                sendHttp(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
+            }
+            path == "/api/nav" -> {
+                val form = parseForm(String(body, Charsets.UTF_8))
+                val dest = form["dest"].orEmpty().trim()
+                if (dest.isNotBlank()) {
+                    callbacks.onRemoteNavigate(dest)
+                    pushLog("مقصد از آیفون به نقشه ارسال شد: $dest")
+                }
+                sendHttp(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
+            }
+            path == "/api/video" -> {
+                val form = parseForm(String(body, Charsets.UTF_8))
+                val url = form["url"].orEmpty().trim()
+                if (url.startsWith("http")) {
+                    state = state.copy(liveCastVideoUrl = url)
+                    callbacks.onRemoteCastVideoUrl(url)
+                    pushLog("پخش لینک ویدیو از آیفون: ${url.take(45)}...")
+                }
+                sendHttp(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
+            }
+            else -> {
+                sendHttp(out, "200 OK", "text/html; charset=utf-8", buildInteractiveIphoneWebAppHtml().toByteArray(Charsets.UTF_8))
+            }
+        }
+    }
+
+    private fun parseForm(body: String): Map<String, String> =
+        body.split("&").mapNotNull { kv ->
+            val i = kv.indexOf('=')
+            if (i <= 0) null else {
+                val k = runCatching { URLDecoder.decode(kv.substring(0, i), "UTF-8") }.getOrDefault(kv.substring(0, i))
+                val v = runCatching { URLDecoder.decode(kv.substring(i + 1), "UTF-8") }.getOrDefault(kv.substring(i + 1))
+                k to v
+            }
+        }.toMap()
+
+    private fun sendHttp(out: OutputStream, status: String, contentType: String, body: ByteArray) {
+        val hdr = "HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        out.write(hdr.toByteArray(Charsets.US_ASCII))
+        if (body.isNotEmpty()) out.write(body)
         out.flush()
     }
 
-    private fun registerMdns(port: Int) {
+    private fun buildInteractiveIphoneWebAppHtml(): String = """
+        <!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+        <title>Arsin CarDash · کنترل و استریم زنده آیفون</title>
+        <style>
+        *{box-sizing:border-box}body{margin:0;background:#070A0F;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:14px}
+        .card{background:linear-gradient(180deg,#171C24,#0E1117);border:1px solid #2A3240;border-radius:18px;padding:14px;margin-bottom:12px}
+        h2{margin:0 0 6px;font-size:17px;color:#7BC96A}h3{margin:0 0 10px;font-size:14px;color:#48E6FE}
+        .row{display:flex;gap:8px;flex-wrap:wrap}button{flex:1;min-width:84px;background:#1F2632;color:#fff;border:1px solid #333E50;border-radius:12px;padding:11px 8px;font-weight:700;font-size:13px;cursor:pointer}
+        button.acc{background:#7BC96A;color:#05080A;border:none}button.red{background:#FF4A5A;color:#fff;border:none}
+        input{width:100%;background:#0A0E14;border:1px solid #2E3746;border-radius:11px;padding:11px;color:#fff;margin-bottom:8px;font-size:14px}
+        #stat{font-size:12px;color:#9EA6B2}video{display:none}
+        </style></head><body>
+        <div class="card"><h2>Arsin CarDash · AirPlay &amp; Live Cast Pro</h2><div id="stat">متصل به مانیتور خودرو ✓</div></div>
+        <div class="card"><h3>۱. استریم زنده تصویر / دوربین یا عکس به مانیتور</h3>
+        <div class="row"><button class="acc" onclick="startLiveCam()">استریم زنده دوربین</button><button onclick="document.getElementById('pic').click()">ارسال عکس روی صفحه</button><button class="red" onclick="stopStream()">توقف</button></div>
+        <input id="pic" type="file" accept="image/*" style="display:none" onchange="sendPhoto(this.files[0])">
+        <video id="v" autoplay playsinline muted></video><canvas id="c" style="display:none"></canvas></div>
+        <div class="card"><h3>۲. ارسال مقصد به نقشه خودرو / پخش ویدیو URL</h3>
+        <input id="nav" placeholder="نام شهر، خیابان یا مقصد (مثلاً میدان آزادی تهران)">
+        <button class="acc" style="width:100%;margin-bottom:10px" onclick="sendNav()">شروع مسیریابی روی مانیتور</button>
+        <input id="vid" placeholder="لینک مستقیم MP4 یا استریم HLS (http://...)">
+        <button style="width:100%" onclick="sendVid()">پخش روی مدیاپلیر خودرو</button></div>
+        <div class="card"><h3>۳. ریموت سریع داشبورد و «هی آرسین»</h3>
+        <div class="row" style="margin-bottom:8px"><button onclick="cmd('prev')">قبلی</button><button class="acc" onclick="cmd('play')">پخش/توقف</button><button onclick="cmd('next')">بعدی</button></div>
+        <div class="row" style="margin-bottom:8px"><button onclick="cmd('vol_down')">صدا -</button><button onclick="cmd('mute')">بی‌صدا</button><button onclick="cmd('vol_up')">صدا +</button></div>
+        <div class="row"><button onclick="cmd('eco')">ECO</button><button onclick="cmd('sport')">SPORT</button><button class="red" onclick="cmd('sport_plus')">SPORT+</button><button onclick="cmd('siri')">Hey Arsin</button></div></div>
+        <script>
+        let timer=null,stream=null;
+        function cmd(c){fetch('/api/cmd',{method:'POST',body:'cmd='+encodeURIComponent(c)})}
+        function sendNav(){const d=document.getElementById('nav').value;if(d)fetch('/api/nav',{method:'POST',body:'dest='+encodeURIComponent(d)})}
+        function sendVid(){const u=document.getElementById('vid').value;if(u)fetch('/api/video',{method:'POST',body:'url='+encodeURIComponent(u)})}
+        function sendPhoto(f){if(!f)return;f.arrayBuffer().then(b=>fetch('/api/frame',{method:'POST',body:b}))}
+        async function startLiveCam(){
+          stopStream();
+          try{
+            stream=(navigator.mediaDevices.getDisplayMedia?await navigator.mediaDevices.getDisplayMedia({video:true}).catch(()=>navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})):await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}));
+            const v=document.getElementById('v'),c=document.getElementById('c');v.srcObject=stream;
+            timer=setInterval(()=>{if(!v.videoWidth)return;c.width=640;c.height=Math.round(640*v.videoHeight/v.videoWidth);c.getContext('2d').drawImage(v,0,0,c.width,c.height);c.toBlob(b=>{if(b)fetch('/api/frame',{method:'POST',body:b})},'image/jpeg',0.68)},140);
+          }catch(e){alert('مجوز دوربین یا تصویر داده نشد: '+e)}
+        }
+        function stopStream(){if(timer)clearInterval(timer);timer=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+        setInterval(()=>fetch('/api/status').then(r=>r.json()).then(s=>{document.getElementById('stat').innerText='سرعت: '+s.speed+' km/h · دور: '+s.rpm+' · آب: '+s.coolant+'°C · باتری: '+s.volts+'V · حالت: '+s.mode}).catch(()=>{}),2000);
+        </script></body></html>
+    """.trimIndent()
+
+    private fun registerBonjourServices(companionPort: Int, airPlayPort: Int) {
         runCatching {
             val mgr = context.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
             nsdManager = mgr
-            val info = NsdServiceInfo().apply {
-                serviceName = "ArsinCarDash-AirCast"
-                serviceType = "_http._tcp."
-                setPort(port)
+            // 1. Companion Web Service
+            registerOneNsd(mgr, "ArsinCarDash-Cast", "_http._tcp.", companionPort, emptyMap()) {
+                state = state.copy(airCastMdnsActive = true)
+                onStateUpdate(state)
             }
-            val listener = object : NsdManager.RegistrationListener {
-                override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
-                    state = state.copy(airCastMdnsActive = true)
-                    onStateUpdate(state)
-                }
-                override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-                override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
-                override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            // 2. Native Apple AirPlay Bonjour Service (`_airplay._tcp.`) with genuine TXT records!
+            registerOneNsd(
+                mgr,
+                "Arsin CarDash",
+                "_airplay._tcp.",
+                airPlayPort,
+                mapOf(
+                    "deviceid" to "AA:52:53:49:4E:01",
+                    "features" to "0x5A7FFFF7,0x1E",
+                    "flags" to "0x4",
+                    "model" to "AppleTV3,2",
+                    "srcvers" to "220.68",
+                    "vv" to "2"
+                )
+            ) {
+                state = state.copy(airPlayBonjourActive = true)
+                onStateUpdate(state)
             }
-            nsdListener = listener
-            mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
         }
     }
 
-    private fun unregisterMdns() {
-        runCatching {
-            nsdListener?.let { nsdManager?.unregisterService(it) }
+    private fun registerOneNsd(
+        mgr: NsdManager,
+        name: String,
+        type: String,
+        port: Int,
+        attrs: Map<String, String>,
+        onRegistered: () -> Unit
+    ) {
+        val info = NsdServiceInfo().apply {
+            serviceName = name
+            serviceType = type
+            setPort(port)
+            attrs.forEach { (k, v) -> runCatching { setAttribute(k, v) } }
         }
-        nsdListener = null
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = onRegistered()
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+        }
+        nsdListeners += listener
+        runCatching { mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
+    }
+
+    private fun unregisterBonjourServices() {
+        nsdListeners.forEach { l -> runCatching { nsdManager?.unregisterService(l) } }
+        nsdListeners.clear()
     }
 
     private fun findCarlinkitUsbDevice(): UsbDevice? {
@@ -484,7 +767,7 @@ class CarPlayWirelessEngine(
     }
 
     private fun pushLog(msg: String) {
-        state = state.copy(logs = (state.logs + msg).takeLast(14))
+        state = state.copy(logs = (state.logs + msg).takeLast(16))
         onStateUpdate(state)
     }
 

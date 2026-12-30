@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
+import ir.arsin.ultimatecardash.hardware.AirPlayCompanionCallbacks
 import ir.arsin.ultimatecardash.hardware.AudioAndMediaEngine
 import ir.arsin.ultimatecardash.hardware.AudioDspEngine
 import ir.arsin.ultimatecardash.hardware.CanObdEngine
@@ -19,6 +20,7 @@ import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
 import ir.arsin.ultimatecardash.hardware.SportTuningController
 import ir.arsin.ultimatecardash.hardware.VehicleBodyDecoderEngine
 import ir.arsin.ultimatecardash.hardware.VoiceAssistantEngine
+import ir.arsin.ultimatecardash.system.AppUpdaterEngine
 import ir.arsin.ultimatecardash.system.KioskAndDebloatManager
 import ir.arsin.ultimatecardash.system.PrefsStore
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +74,7 @@ class DashViewModel(private val appContext: Context) {
             enabledAddons = prefs.getEnabledAddons(),
             safetyNoticeVisible = prefs.showSafetyNoticeOnBoot,
             parkSafetyLockEnabled = prefs.parkSafetyLock,
+            assistantWakeWordEnabled = prefs.wakeWordEnabled,
             llmEndpointUrl = prefs.llmEndpointUrl,
             offlineTilesPath = prefs.offlineTilesPath,
             obd = VehicleObdState(profile = prefs.obdProfile),
@@ -178,9 +181,60 @@ class DashViewModel(private val appContext: Context) {
     private val dspEngine = AudioDspEngine()
     private val sportController = SportTuningController(appContext)
 
+    val appUpdater = AppUpdaterEngine(
+        context = appContext,
+        scope = scope,
+        prefs = prefs,
+        onStateUpdate = { upd ->
+            _state.update { it.copy(appUpdate = upd) }
+        }
+    )
+
     val carPlayEngine = CarPlayWirelessEngine(
         context = appContext,
         scope = scope,
+        callbacks = object : AirPlayCompanionCallbacks {
+            override fun onRemoteCommand(cmd: String) {
+                scope.launch {
+                    when (cmd) {
+                        "play" -> togglePlayPause()
+                        "next" -> nextTrack()
+                        "prev" -> prevTrack()
+                        "vol_up" -> adjustVolume(+8)
+                        "vol_down" -> adjustVolume(-8)
+                        "mute" -> toggleMute()
+                        "eco" -> setSportDriveMode(SportDriveMode.ECO)
+                        "sport" -> setSportDriveMode(SportDriveMode.SPORT)
+                        "sport_plus" -> setSportDriveMode(SportDriveMode.SPORT_PLUS_TUNED)
+                        "siri" -> startVoiceAssistant()
+                        "temp_up" -> adjustClimateLeft(+1)
+                        "temp_down" -> adjustClimateLeft(-1)
+                    }
+                }
+            }
+
+            override fun onRemoteNavigate(destination: String) {
+                scope.launch {
+                    openApp(DashAppId.NAV)
+                    searchPlaces(destination)
+                    showToast("مقصد از آیفون دریافت شد: $destination")
+                }
+            }
+
+            override fun onRemoteCastVideoUrl(videoUrl: String) {
+                scope.launch {
+                    openApp(DashAppId.VIDEOS)
+                    openVideo(videoUrl)
+                    showToast("پخش ویدیوی ارسالی از آیفون ✓")
+                }
+            }
+
+            override fun getCarStatusJson(): String {
+                val st = _state.value
+                val spd = if (st.obd.connected) st.obd.speedKmh else st.gps.speedKmh.roundToInt()
+                return """{"speed":$spd,"rpm":${st.obd.rpm},"coolant":${st.obd.coolantTempC},"volts":"${"%.1f".format(st.obd.batteryVolts)}","mode":"${st.sport.driveMode.labelEn}"}"""
+            }
+        },
         onStateUpdate = { cp -> _state.update { it.copy(carPlay = cp) } }
     )
 
@@ -256,16 +310,33 @@ class DashViewModel(private val appContext: Context) {
         }
     )
 
-    private val voiceEngine = VoiceAssistantEngine(
+    private val voiceEngine: VoiceAssistantEngine = VoiceAssistantEngine(
         context = appContext,
         scope = scope,
-        onListeningChanged = { listening ->
-            _state.update { it.copy(assistantListening = listening) }
+        onWakeStateChanged = { wakeActive, cmdListening ->
+            _state.update {
+                it.copy(
+                    assistantWakeActive = wakeActive,
+                    assistantListening = cmdListening
+                )
+            }
+        },
+        onRmsLevel = { rms ->
+            _state.update { it.copy(assistantRmsLevel = rms) }
         },
         onPartialText = { partial ->
             _state.update { it.copy(assistantTranscript = partial) }
         },
-        onFinalTranscript = { transcript ->
+        onWakeTriggered = { oneShotCommand ->
+            if (!oneShotCommand.isNullOrBlank()) {
+                handleVoiceTranscript(oneShotCommand)
+            } else {
+                val greet = if (_state.value.persian) "بله؟ گوش می‌کنم..." else "Yes, I'm Arsin — listening..."
+                _state.update { it.copy(assistantTranscript = "Hey Arsin ✓", assistantReply = greet, assistantListening = true) }
+                voiceEngine.speak(if (_state.value.persian) "بله، گوش می‌کنم" else "Yes, listening", _state.value.persian)
+            }
+        },
+        onCommandTranscript = { transcript ->
             handleVoiceTranscript(transcript)
         }
     )
@@ -304,6 +375,15 @@ class DashViewModel(private val appContext: Context) {
         }
         applyAutoNightIfEnabled()
         voiceEngine.initTts()
+        if (prefs.wakeWordEnabled) {
+            voiceEngine.setAlwaysOnWakeEnabled(true, _state.value.persian)
+        }
+        if (prefs.autoCheckUpdates) {
+            scope.launch {
+                delay(5500)
+                appUpdater.checkForUpdates(manual = false)
+            }
+        }
         dspEngine.attach(0)
         obdEngine.setCalibration(prefs.customDisplacementL, prefs.volumetricEfficiencyPct, prefs.speedCorrectionPct)
         val initDsp = _state.value.dsp
@@ -346,6 +426,9 @@ class DashViewModel(private val appContext: Context) {
     fun onPermissionsGranted() {
         locationEngine.start()
         refreshMediaLibraries()
+        if (_state.value.assistantWakeWordEnabled) {
+            voiceEngine.setAlwaysOnWakeEnabled(true, _state.value.persian)
+        }
     }
 
     private fun applyAutoNightIfEnabled() {
@@ -834,6 +917,43 @@ class DashViewModel(private val appContext: Context) {
     }
 
     fun toggleAirCastReceiver() = carPlayEngine.toggleAirCastServer()
+    fun clearAirCastFrame() = carPlayEngine.clearLiveCastFrame()
+    fun launchThirdPartyAirPlay() {
+        if (!carPlayEngine.launchThirdPartyAirPlay()) {
+            showToast("اپ جانبی AirScreen / AirReceiver روی مانیتور یافت نشد — از AirPlay Pro داخلی استفاده کنید")
+        }
+    }
+
+    // --- OTA GitHub Releases Auto-Updater ---
+
+    fun checkAppUpdates(manual: Boolean = true) {
+        appUpdater.checkForUpdates(manual = manual) { upd ->
+            if (manual) {
+                scope.launch {
+                    showToast(upd.errorMessage.ifBlank { upd.statusText })
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallAppUpdate(activity: Activity?) {
+        appUpdater.downloadAndInstallUpdate(activity, kioskManager)
+    }
+
+    fun installAlreadyDownloadedUpdate() {
+        val path = _state.value.appUpdate.downloadedApkPath
+        if (path.isNotBlank()) {
+            appUpdater.launchPackageInstallerUi(java.io.File(path))
+        }
+    }
+
+    fun dismissUpdateBanner() = appUpdater.dismissBanner()
+    fun backupAndMigrateLegacyApk() = appUpdater.backupAndRequestCleanMigration()
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.autoCheckUpdates = enabled
+        showToast(if (enabled) "بررسی خودکار آپدیت روشن شد ✓" else "بررسی خودکار آپدیت خاموش شد")
+    }
 
     // --- Sport & Tune Telemetry Pro (Virtual Dyno, 2D Tuning Lab, 4 Drive Modes, CSV Logger) ---
 
@@ -1521,15 +1641,34 @@ class DashViewModel(private val appContext: Context) {
         _state.update { it.copy(inCallName = null, inCallSeconds = 0) }
     }
 
-    // --- Voice Assistant ---
+    // --- "Hey Arsin" Always-Listening Voice Assistant ---
+
+    fun setHeyArsinWakeWordEnabled(enabled: Boolean) {
+        prefs.wakeWordEnabled = enabled
+        _state.update { it.copy(assistantWakeWordEnabled = enabled) }
+        voiceEngine.setAlwaysOnWakeEnabled(enabled, _state.value.persian)
+        showToast(
+            if (enabled) "دستیار صوتی «Hey Arsin / هی آرسین» همیشه-شنونده فعال شد ✓"
+            else "شنود پیوسته «Hey Arsin» خاموش شد"
+        )
+    }
 
     fun startVoiceAssistant() {
-        _state.update { it.copy(assistantTranscript = "", assistantReply = "") }
-        voiceEngine.startListening(_state.value.persian)
+        val speechOk = voiceEngine.isSpeechRecognitionAvailable() && voiceEngine.hasMicPermission()
+        _state.update {
+            it.copy(
+                assistantTranscript = if (speechOk) "" else "Hey Arsin آماده است",
+                assistantReply = if (speechOk) "" else "در این رام سرویس گفتار اندروید (Google Speech) نصب نیست — از فرمان‌های سریع زیر بزنید یا سرویس Speech را نصب کنید.",
+                assistantListening = speechOk
+            )
+        }
+        if (speechOk) {
+            voiceEngine.startActiveCommandListening(_state.value.persian)
+        }
     }
 
     fun dismissAssistant() {
-        voiceEngine.stopListening()
+        voiceEngine.stopAllListening()
         _state.update { it.copy(assistantListening = false, assistantTranscript = "", assistantReply = "") }
     }
 
@@ -1541,34 +1680,42 @@ class DashViewModel(private val appContext: Context) {
     fun submitVoiceText(text: String) = handleVoiceTranscript(text)
 
     private fun handleVoiceTranscript(transcript: String) {
+        val fa = _state.value.persian || transcript.any { it in '\u0600'..'\u06FF' }
         _state.update { it.copy(assistantTranscript = transcript, assistantListening = false) }
         val intent = IntentsEngine.parse(transcript)
         if (intent != null) {
-            val reply = executeVoiceIntent(intent)
+            val reply = executeVoiceIntent(intent, fa)
             _state.update { it.copy(assistantReply = reply) }
-            voiceEngine.speak(reply, _state.value.persian)
+            voiceEngine.speak(reply, fa)
             scope.launch {
-                delay(4500)
+                delay(5000)
                 _state.update { it.copy(assistantTranscript = "", assistantReply = "") }
             }
         } else {
             val url = if (AddonModuleId.EXTERNAL_LLM in _state.value.enabledAddons) _state.value.llmEndpointUrl else ""
-            voiceEngine.queryOptionalLlm(url, transcript) { answer ->
+            voiceEngine.queryOptionalLlm(url, transcript, fa) { answer ->
                 scope.launch {
                     _state.update { it.copy(assistantReply = answer) }
-                    voiceEngine.speak(answer, _state.value.persian)
+                    voiceEngine.speak(answer, fa)
                 }
             }
         }
     }
 
-    private fun executeVoiceIntent(intent: VoiceIntent): String = when (intent) {
-        is VoiceIntent.Directions -> { openApp(DashAppId.NAV); searchPlaces(intent.place); "Searching route to ${intent.place}" }
-        VoiceIntent.EndRoute -> { cancelRoute(); "Route cancelled" }
+    private fun executeVoiceIntent(intent: VoiceIntent, fa: Boolean): String = when (intent) {
+        is VoiceIntent.Directions -> {
+            openApp(DashAppId.NAV)
+            searchPlaces(intent.place)
+            if (fa) "در حال مسیریابی به ${intent.place}" else "Searching route to ${intent.place}"
+        }
+        VoiceIntent.EndRoute -> {
+            cancelRoute()
+            if (fa) "مسیریابی لغو شد" else "Route cancelled"
+        }
         is VoiceIntent.Call -> {
             val match = _state.value.contacts.firstOrNull { it.name.contains(intent.contact, true) }
             startPhoneCall(match?.name ?: intent.contact, match?.number ?: intent.contact)
-            "Calling ${match?.name ?: intent.contact}"
+            if (fa) "در حال تماس با ${match?.name ?: intent.contact}" else "Calling ${match?.name ?: intent.contact}"
         }
         is VoiceIntent.Music -> {
             openApp(DashAppId.MEDIA)
@@ -1577,7 +1724,7 @@ class DashViewModel(private val appContext: Context) {
                 _state.value.tracks.indexOfFirst { it.title.contains(intent.query, true) || it.artist.contains(intent.query, true) }.takeIf { it >= 0 } ?: 0
             } else _state.value.currentTrackIndex
             playTrack(idx)
-            "Playing music"
+            if (fa) "پخش موزیک شروع شد" else "Playing music"
         }
         is VoiceIntent.Radio -> {
             openApp(DashAppId.RADIO)
@@ -1585,17 +1732,58 @@ class DashViewModel(private val appContext: Context) {
                 intent.freqMhz != null -> tuneRadio(intent.freqMhz)
                 intent.preset != null -> _state.value.radioStations.getOrNull(intent.preset - 1)?.let { tuneRadio(it.freqMhz) }
             }
-            "Tuning radio to ${"%.1f".format(_state.value.radioFreqMhz)} FM"
+            if (fa) "رادیو روی موج ${"%.1f".format(_state.value.radioFreqMhz)} تنظیم شد" else "Tuning radio to ${"%.1f".format(_state.value.radioFreqMhz)} FM"
         }
-        VoiceIntent.Mute -> { if (!_state.value.muted) toggleMute(); "Audio muted" }
-        VoiceIntent.Unmute -> { if (_state.value.muted) toggleMute(); "Audio restored" }
-        is VoiceIntent.SetDarkTheme -> { setDarkTheme(intent.dark); if (intent.dark) "Night theme active" else "Day theme active" }
-        is VoiceIntent.OpenApp -> { DashAppId.entries.firstOrNull { it.id == intent.appId }?.let { openApp(it) }; "Opening ${intent.appId}" }
+        VoiceIntent.Mute -> { if (!_state.value.muted) toggleMute(); if (fa) "صدا قطع شد" else "Audio muted" }
+        VoiceIntent.Unmute -> { if (_state.value.muted) toggleMute(); if (fa) "صدا وصل شد" else "Audio restored" }
+        is VoiceIntent.VolumeDelta -> {
+            adjustVolume(intent.deltaPct)
+            if (fa) "ولوم روی ${_state.value.volumeLevel} درصد تنظیم شد" else "Volume set to ${_state.value.volumeLevel} percent"
+        }
+        is VoiceIntent.VolumeSet -> {
+            adjustVolume(intent.levelPct - _state.value.volumeLevel)
+            if (fa) "ولوم روی ${_state.value.volumeLevel} درصد" else "Volume ${_state.value.volumeLevel} percent"
+        }
+        is VoiceIntent.SetDarkTheme -> {
+            setDarkTheme(intent.dark)
+            if (fa) (if (intent.dark) "حالت شب فعال شد" else "حالت روز فعال شد")
+            else (if (intent.dark) "Night theme active" else "Day theme active")
+        }
+        is VoiceIntent.OpenApp -> {
+            val target = DashAppId.entries.firstOrNull { it.id == intent.appId }
+            target?.let { openApp(it) }
+            if (fa) "باز کردن ${target?.labelFa ?: intent.appId}" else "Opening ${target?.labelEn ?: intent.appId}"
+        }
         is VoiceIntent.SetClimateTemp -> {
             _state.update { it.copy(climate = it.climate.copy(leftTempC = intent.tempC, rightTempC = intent.tempC)) }
-            "Cabin temperature set to ${intent.tempC} degrees"
+            if (fa) "دمای کابین روی ${intent.tempC} درجه تنظیم شد" else "Cabin temperature set to ${intent.tempC} degrees"
         }
-        is VoiceIntent.ToggleAllLights -> { setAllLights(intent.on); if (intent.on) "Auxiliary lights on" else "Auxiliary lights off" }
+        is VoiceIntent.ToggleAllLights -> {
+            setAllLights(intent.on)
+            if (fa) (if (intent.on) "چراغ‌های کمکی روشن شدند" else "چراغ‌های کمکی خاموش شدند")
+            else (if (intent.on) "Auxiliary lights on" else "Auxiliary lights off")
+        }
+        is VoiceIntent.SetDriveMode -> {
+            val mode = SportDriveMode.fromId(intent.modeId)
+            openApp(DashAppId.SPORT)
+            setSportDriveMode(mode)
+            if (fa) "حالت رانندگی روی ${mode.labelFa} تنظیم شد" else "Drive mode switched to ${mode.labelEn}"
+        }
+        VoiceIntent.ReadVehicleStatus -> {
+            val st = _state.value
+            val faults = st.diag.confirmedDtcs.size
+            if (fa) "دمای آب ${st.obd.coolantTempC} درجه، باتری ${"%.1f".format(st.obd.batteryVolts)} ولت، دور موتور ${st.obd.rpm} و تعداد خطاها $faults مورد است."
+            else "Coolant ${st.obd.coolantTempC} degrees, battery ${"%.1f".format(st.obd.batteryVolts)} volts, ${st.obd.rpm} RPM, and $faults active faults."
+        }
+        VoiceIntent.ScanDiagnostics -> {
+            openApp(DashAppId.DIAG)
+            runFullDiagScan()
+            if (fa) "در حال اجرای اسکن کامل دیاگ خودرو..." else "Running full ECU diagnostic scan..."
+        }
+        VoiceIntent.CheckUpdates -> {
+            checkAppUpdates(manual = true)
+            if (fa) "در حال بررسی نسخه جدید Arsin CarDash از گیت‌هاب..." else "Checking GitHub for the latest Arsin CarDash update..."
+        }
     }
 
     // --- Kiosk Lock & Safe Debloat Optimizer ---

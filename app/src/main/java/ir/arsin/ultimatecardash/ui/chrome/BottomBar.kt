@@ -81,16 +81,24 @@ fun BottomBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-        KnobHintTile(
-            knob = state.leftKnob,
-            selected = state.knobPanelSide == 0,
-            mirrored = false,
-            onClick = { onToggleKnobPanel(0) },
-            modifier = Modifier.weight(1f)
-        )
+        val hideHomeKnobHints = !state.launcherOpen &&
+            state.activeApp == DashAppId.HOME &&
+            state.onScreenKnobsMode == ir.arsin.ultimatecardash.core.OnScreenKnobsMode.PINNED_COCKPIT
+
+        if (hideHomeKnobHints) {
+            Spacer(Modifier.weight(1f))
+        } else {
+            KnobHintTile(
+                knob = state.leftKnob,
+                selected = state.knobPanelSide == 0,
+                mirrored = false,
+                onClick = { onToggleKnobPanel(0) },
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp)
         ) {
@@ -99,7 +107,7 @@ fun BottomBar(
                 val bg by animateColorAsState(if (active) p.accSoft else Color.Transparent, label = "dockBg")
                 Box(
                     modifier = Modifier
-                        .size(width = 58.dp, height = 54.dp)
+                        .size(width = 60.dp, height = 54.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(bg)
                         .clickable { onOpenApp(app) },
@@ -110,7 +118,7 @@ fun BottomBar(
                             imageVector = appIconFor(app),
                             contentDescription = app.labelEn,
                             tint = if (active) p.acc else p.tx2,
-                            modifier = Modifier.size(25.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                         if (active) {
                             Spacer(Modifier.height(3.dp))
@@ -124,7 +132,7 @@ fun BottomBar(
             val lBg by animateColorAsState(if (launcherActive) p.accSoft else Color.Transparent, label = "launchBg")
             Box(
                 modifier = Modifier
-                    .size(width = 58.dp, height = 54.dp)
+                    .size(width = 60.dp, height = 54.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(lBg)
                     .clickable { onToggleLauncher() },
@@ -134,18 +142,22 @@ fun BottomBar(
                     imageVector = Icons.Rounded.Apps,
                     contentDescription = "Launcher",
                     tint = if (launcherActive) p.acc else p.tx2,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(27.dp)
                 )
             }
         }
 
-        KnobHintTile(
-            knob = state.rightKnob,
-            selected = state.knobPanelSide == 1,
-            mirrored = true,
-            onClick = { onToggleKnobPanel(1) },
-            modifier = Modifier.weight(1f)
-        )
+        if (hideHomeKnobHints) {
+            Spacer(Modifier.weight(1f))
+        } else {
+            KnobHintTile(
+                knob = state.rightKnob,
+                selected = state.knobPanelSide == 1,
+                mirrored = true,
+                onClick = { onToggleKnobPanel(1) },
+                modifier = Modifier.weight(1f)
+            )
+        }
         }
     }
 }

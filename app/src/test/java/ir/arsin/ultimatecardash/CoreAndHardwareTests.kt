@@ -12,12 +12,14 @@ import ir.arsin.ultimatecardash.core.RingEngine
 import ir.arsin.ultimatecardash.core.SpeedometerStyle
 import ir.arsin.ultimatecardash.core.VehicleBodyState
 import ir.arsin.ultimatecardash.core.VoiceIntent
+import ir.arsin.ultimatecardash.core.WakeWordMatcher
 import ir.arsin.ultimatecardash.core.defaultTuningMapCells
 import ir.arsin.ultimatecardash.hardware.CanObdCodec
 import ir.arsin.ultimatecardash.hardware.CarlinkitProtocolCodec
 import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
 import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
 import ir.arsin.ultimatecardash.hardware.SportTuningPhysics
+import ir.arsin.ultimatecardash.system.AppVersionComparator
 import ir.arsin.ultimatecardash.system.HeadUnitSafetyWhitelist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -249,5 +251,44 @@ class CoreAndHardwareTests {
 
         val updatedMap = SportTuningPhysics.updateTuningMap(defaultTuningMapCells(), rpm = 3500, mapKpa = 80, combinedTrimPct = 3.5f, timingDeg = 18f)
         assertTrue(updatedMap.any { it.samples == 2 })
+    }
+
+    @Test
+    fun heyArsinWakeWordAndExpandedVoiceIntentsWork() {
+        val w1 = WakeWordMatcher.match("Hey Arsin open sport mode")
+        assertTrue(w1.triggered)
+        assertEquals("open sport mode", w1.remainingCommand)
+
+        val w2 = WakeWordMatcher.match("هی آرسین وضعیت ماشین")
+        assertTrue(w2.triggered)
+        assertEquals("وضعیت ماشین", w2.remainingCommand)
+
+        val w3 = WakeWordMatcher.match("Hey Arson")
+        assertTrue(w3.triggered)
+        assertEquals("", w3.remainingCommand)
+
+        assertEquals(VoiceIntent.SetDriveMode("sport_plus"), IntentsEngine.parse("هی آرسین برو حالت اسپرت پلاس"))
+        assertEquals(VoiceIntent.ReadVehicleStatus, IntentsEngine.parse("Hey Arsin car status"))
+        assertEquals(VoiceIntent.ScanDiagnostics, IntentsEngine.parse("هی آرسین خطایابی کن"))
+        assertEquals(VoiceIntent.CheckUpdates, IntentsEngine.parse("Hey Arsin check updates"))
+        assertEquals(VoiceIntent.OpenApp("carplay"), IntentsEngine.parse("هی آرسین اپل کارپلی"))
+        assertEquals(VoiceIntent.VolumeDelta(+12), IntentsEngine.parse("هی آرسین صدا رو زیاد کن"))
+    }
+
+    @Test
+    fun otaUpdaterComparesSemverAndPicksExactCpuAbiAsset() {
+        assertTrue(AppVersionComparator.isRemoteNewer("2.1.0", "v2.2.0"))
+        assertTrue(AppVersionComparator.isRemoteNewer("2.1.0", "v2.10.0"))
+        assertFalse(AppVersionComparator.isRemoteNewer("2.1.0", "v2.1.0"))
+        assertFalse(AppVersionComparator.isRemoteNewer("2.2.0", "v2.1.9"))
+
+        val assets = listOf(
+            AppVersionComparator.ReleaseAsset("ArsinUltimateCarDash-android8plus-armeabi-v7a.apk", "https://ex/v7.apk", 12_000_000),
+            AppVersionComparator.ReleaseAsset("ArsinUltimateCarDash-android8plus-arm64-v8a.apk", "https://ex/v8.apk", 15_000_000),
+            AppVersionComparator.ReleaseAsset("ArsinUltimateCarDash-android8plus-universal.apk", "https://ex/uni.apk", 45_000_000)
+        )
+        assertEquals("https://ex/v8.apk", AppVersionComparator.pickBestApkAsset(assets, arrayOf("arm64-v8a", "armeabi-v7a"))?.downloadUrl)
+        assertEquals("https://ex/v7.apk", AppVersionComparator.pickBestApkAsset(assets, arrayOf("armeabi-v7a"))?.downloadUrl)
+        assertEquals("https://ex/uni.apk", AppVersionComparator.pickBestApkAsset(assets, arrayOf("x86"))?.downloadUrl)
     }
 }

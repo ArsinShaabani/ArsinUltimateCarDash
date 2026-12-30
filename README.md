@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/ArsinShaabani/ArsinUltimateCarDash/actions"><img src="https://img.shields.io/github/actions/workflow/status/ArsinShaabani/ArsinUltimateCarDash/android-ci.yml?label=Android%20CI&style=flat-square" alt="Android CI" /></a>
-  <img src="https://img.shields.io/badge/Version-v2.0.0%20Ultimate%20Edition-7BC96A?style=flat-square" alt="v2.0.0" />
+  <img src="https://img.shields.io/badge/Version-v2.1.0%20Ultimate%20Edition-7BC96A?style=flat-square" alt="v2.1.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-48E6FE?style=flat-square" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a%20%7C%20x86__64-FFC107?style=flat-square" alt="ABI" />
   <img src="https://img.shields.io/badge/License-MIT-FFFFFF?style=flat-square" alt="MIT License" />
@@ -30,17 +30,22 @@
 | :---: | :---: |
 | ![دیکودر بدنه و درب‌های پژو ۲۰۶](docs/images/real_diag_body206_open.png) | ![تأیید دو مرحله‌ای حالت ویرایش دیاگ](docs/images/real_diag_edit_confirm.png) |
 
-| مرکز اپل کارپلی بی‌سیم (`با چیپ` + `Carlinkit H.264` + `بدون چیپ AirCast`) | داینوی مجازی (`WHP / BHP / Nm`) در حالت `SPORT+ TUNED` |
+| مرکز اپل کارپلی بی‌سیم + **AirPlay Pro و QR Code زنده** | داینوی مجازی (`WHP / BHP / Nm`) در حالت `SPORT+ TUNED` |
 | :---: | :---: |
-| ![اپل کارپلی بی‌سیم CarPlay Hub](docs/images/real_carplay_hub.png) | ![داینوی مجازی Sport+ Tuned](docs/images/real_sport_dyno.png) |
+| ![اپل کارپلی و AirPlay Pro با QR Code](docs/images/real_carplay_hub.png) | ![داینوی مجازی Sport+ Tuned](docs/images/real_sport_dyno.png) |
 
-| نقشه حرارتی تیونینگ WinOLS (`RPM × MAP`) + دیتالاگر CSV | اکولایزر ۵ بانده DSP و قفل کیوسک + سبک‌سازی ایمن اندروید |
+| نقشه حرارتی تیونینگ WinOLS (`RPM × MAP`) + دیتالاگر CSV | دستیار صوتی همیشه-شنونده **`Hey Arsin` (`هی آرسین`)** |
 | :---: | :---: |
-| ![نقشه حرارتی تیونینگ ECU](docs/images/real_sport_heatmap.png) | ![اکولایزر ۵ بانده DSP](docs/images/preview_dsp_eq.jpg) |
+| ![نقشه حرارتی تیونینگ ECU](docs/images/real_sport_heatmap.png) | ![دستیار صوتی Hey Arsin](docs/images/real_hey_arsin.png) |
 
 ---
 
-## ویژگی‌های کلیدی (`v2.0.0 Ultimate Edition`)
+## ویژگی‌های کلیدی (`v2.1.0 Ultimate Edition`)
+
+- **۰. ولوم‌های CNC متالیک روی صفحه + دستیار صوتی واقعی `Hey Arsin` + آپدیت خودکار OTA روی نسخه قبلی:**
+  - **ولوم‌های چرخان CNC (`216dp`):** حاشیه فلزی شیاردار ۲۴ دندانه، ۶ LED نگینی داخل بدنه فلزی، شیشه OLED مشکی عمیق و رینگ نئون پیشرفت بدون تداخل با بازخورد هپتیک.
+  - **دستیار صوتی همیشه-شنونده `Arsin` (`Hey Arsin` / `هی آرسین`):** گوش دادن پیوسته در پس‌زمینه، نوار اکولایزر ۹ بانده زنده، پاسخ صوتی TTS و اجرای تمام فرمان‌ها (*حالت اسپرت/اکو/اسپرت پلاس، خواندن زنده دمای آب و باتری ۲۰۶، خطایابی دیاگ، اپل کارپلی، صدا، کولر، نقشه، موزیک و چک آپدیت*).
+  - **آپدیت خودکار OTA از GitHub Releases (با کلید امضای یکپارچه دائمی):** بررسی خودکار نسخه جدید، انتخاب خودکار APK متناسب با CPU مانیتور (`arm64-v8a` / `armeabi-v7a`)، دانلود با نوار پیشرفت و **نصب مستقیم روی نسخه قبلی بدون خطای تداخل و بدون پاک شدن تنظیمات** (با تأیید کاربر و خروج خودکار از قفل کیوسک هنگام نصب).
 
 - **۱. دیاگ تخصصی کاملاً فارسی (RTL) با دو حالت ایمن / ویرایش (`Persian Diag Pro`):**
   - **پشتیبانی بومی از `YMOBD B02-V` (BLE 5.1 GATT)** بدون نیاز به Pair در تنظیمات اندروید + پشتیبانی هم‌زمان از **ELM327 Classic SPP**.
@@ -56,7 +61,7 @@
 - **۳. مرکز اپل کارپلی بی‌سیم (`Wireless CarPlay Hub`) — هم برای مانیتورهای با چیپ و هم بدون چیپ:**
   - **حالت ۱ — مانیتور دارای چیپ MFi:** تشخیص و اجرای یک‌لمسی `ZLINK5` / `TLink5` / `CarLink 2.0` / `SpeedPlay` / `CarLetter`.
   - **حالت ۲ — مانیتور بدون چیپ + دانگل Carlinkit (`CPC200-CCPA`):** **درایور بومی USB باینری (`0x55AA55AA`) + دیکودر سخت‌افزاری `MediaCodec H.264` + ارسال لمس مستقیم** بدون نیاز به نصب اپ AutoKit!
-  - **حالت ۳ — کاملاً بی‌سیم بدون چیپ و بدون دانگل (`Arsin AirCast`):** سرور محلی Wi-Fi + `NSD/mDNS` + **نوار کناری شیشه‌ای دقیقاً به سبک Apple CarPlay** (ساعت، 5G، نقشه، موزیک، تلفن، دیاگ و دکمه Siri/Home).
+  - **حالت ۳ — بدون چیپ و بدون دانگل (`AirPlay & Live Cast Pro` با QR Code):** انتشار واقعی **Apple Bonjour (`_airplay._tcp` پورت 7000)** برای دریافت مستقیم عکس و ویدیوی AirPlay + **QR Code قابل اسکن با دوربین آیفون** برای باز کردن وب‌اپ اختصاصی (استریم زنده دوربین/تصویر روی صفحه، ارسال فوری مقصد به نقشه MapLibre، پخش لینک MP4/HLS و ریموت کامل خودرو و «هی آرسین» + **نوار کناری شیشه‌ای Apple CarPlay**).
 
 - **۴. اپلیکیشن تخصصی اسپرت و تیونینگ (`Sport & Tune Telemetry Pro`):**
   - **۴ حالت رانندگی و تیونینگ:** **`ECO`** (اکو و Eco Score)، **`STREET`** (شهری)، **`SPORT`** (نمونه‌برداری سریع Fast-Poll + شیفت‌لایت)، و **`SPORT+ TUNED`** (مخصوص خودروهای ریمپ و تیون‌شده با ردلاین قابل افزایش تا `8000 RPM`!).

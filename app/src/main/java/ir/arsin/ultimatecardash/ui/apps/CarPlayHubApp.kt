@@ -1,8 +1,11 @@
 package ir.arsin.ultimatecardash.ui.apps
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +25,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Build
@@ -436,62 +443,161 @@ private fun WirelessAirCastStage(state: DashUiState, vm: DashViewModel) {
     val cp = state.carPlay
     val violet = Color(0xFFA855F7)
 
+    // Decode live incoming JPEG frame from iPhone AirPlay `/photo` or Live Companion `/api/frame`!
+    val liveBitmap = remember(cp.liveCastFrameSeq) {
+        cp.liveCastFrameBytes?.let { bytes ->
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+        }
+    }
+
+    // Generate crisp ISO QR Code Bitmap for 1-scan iPhone Camera connection (zero IP typing!)
+    val qrBitmap = remember(cp.airCastUrl) { generateQrCodeBitmap(cp.airCastUrl, 240) }
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("حالت ۳: اتصال بی‌سیم بدون چیپ و بدون دانگل (Arsin AirCast)", color = p.tx, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Text("حالت ۳: AirPlay Pro و استریم زنده آیفون (بدون چیپ و بدون دانگل)", color = p.tx, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    if (cp.airCastRunning) "گیرنده بی‌سیم فعال است ✓ · آیفون متصل: ${cp.airCastConnectedClient ?: "در انتظار اتصال آیفون..."}"
-                    else "مناسب تمام مانیتورهای اندرویدی اقتصادی فاقد چیپ MFi و بدون نیاز به خرید دانگل",
+                    if (cp.airCastRunning) "فعال ✓ · Bonjour AirPlay (پورت 7000) + وب‌اپ زنده (پورت 8765) · متصل: ${cp.airCastConnectedClient ?: "در انتظار آیفون"}"
+                    else "اسکن QR با دوربین آیفون ← استریم زنده تصویر/عکس/ویدیو، ارسال مقصد به نقشه و ریموت کامل ماشین",
                     color = if (cp.airCastRunning) p.acc else p.tx2,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            DashActionButton(
-                label = if (cp.airCastRunning) "توقف AirCast" else "روشن کردن گیرنده بی‌سیم",
-                icon = Icons.Rounded.Wifi,
-                accent = !cp.airCastRunning,
-                danger = cp.airCastRunning,
-                height = 42.dp,
-                onClick = { vm.toggleAirCastReceiver() }
-            )
-        }
-
-        // کارت آدرس اتصال Wi-Fi / Hotspot و وضعیت mDNS
-        DashCard(radius = 18.dp, backgroundColor = Color(0xFF0A0D14), borderColor = violet.copy(alpha = 0.55f)) {
-            Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("آدرس اتصال بی‌سیم روی هات‌اسپات آیفون / Wi-Fi:", color = p.tx2, fontSize = 12.sp)
-                    DashPill(
-                        text = if (cp.airCastMdnsActive) "mDNS Broadcast Active ✓" else "Local Server",
-                        backgroundColor = violet.copy(alpha = 0.22f),
-                        foregroundColor = violet
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (liveBitmap != null) {
+                    DashActionButton(label = "بستن تصویر", height = 38.dp, onClick = { vm.clearAirCastFrame() })
                 }
-                Text(cp.airCastUrl, style = tabularNumberStyle(24f, FontWeight.ExtraBold, p.cool))
-                Text(
-                    "۱. هات‌اسپات شخصی آیفون (Personal Hotspot) را روشن و مانیتور را وصل کنید + بلوتوث آیفون را متصل نگه دارید.\n" +
-                        "۲. آدرس بالا را در Safari آیفون باز کنید یا از سایدبار CarPlay سمت چپ مستقیم به نقشه، موزیک، تماس و Siri دسترسی بگیرید.\n" +
-                        "*(نکته فنی: برای پروتکل رمزنگاری‌شده رسمی Apple IAP2 روی مانیتور بدون چیپ، استفاده از حالت ۲ با دانگل Carlinkit دقیقاً کارپلی ۶۰ فریم کامل ارائه می‌دهد.)*",
-                    color = p.tx2,
-                    fontSize = 11.sp,
-                    lineHeight = 17.sp
+                DashActionButton(
+                    label = if (cp.airCastRunning) "توقف AirPlay Pro" else "روشن کردن AirPlay Pro",
+                    icon = Icons.Rounded.Wifi,
+                    accent = !cp.airCastRunning,
+                    danger = cp.airCastRunning,
+                    height = 38.dp,
+                    onClick = { vm.toggleAirCastReceiver() }
                 )
             }
         }
 
-        // وضعیت آمادگی سرویس‌های یکپارچه
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusChipCard("بلوتوث صدا (AVRCP)", state.btConnectedDevice.ifBlank { "آماده" }, p.acc, Modifier.weight(1f))
-            StatusChipCard("دستیار صوتی / Siri", "آماده با یک لمس", p.cool, Modifier.weight(1f))
-            StatusChipCard("سایدبار CarPlay", if (cp.showCarPlaySidebar) "فعال ✓" else "مخفی", violet, Modifier.weight(1f))
+        // اگر تصویر یا استریم زنده از آیفون در حال پخش است، تمام‌صفحه داخل استیج نمایش داده شود!
+        if (liveBitmap != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.Black)
+                    .border(1.dp, p.cool.copy(alpha = 0.6f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = liveBitmap.asImageBitmap(),
+                    contentDescription = "Live iPhone Cast",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+                DashPill(
+                    text = "LIVE CAST · ${cp.airCastConnectedClient ?: "iPhone"}",
+                    backgroundColor = Color.Black.copy(alpha = 0.72f),
+                    foregroundColor = p.acc,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+                )
+            }
+        } else {
+            // نمایش QR Code قابل اسکن + امکانات واقعی AirPlay Pro
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // کارت QR Code آماده اسکن با دوربین آیفون
+                DashCard(
+                    modifier = Modifier.width(194.dp).fillMaxHeight(),
+                    radius = 18.dp,
+                    borderColor = violet.copy(alpha = 0.55f)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("اسکن با دوربین آیفون", color = p.cool, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                        Box(
+                            modifier = Modifier
+                                .size(144.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .padding(6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (qrBitmap != null) {
+                                Image(
+                                    bitmap = qrBitmap.asImageBitmap(),
+                                    contentDescription = "QR Code",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        Text("\u2066${cp.airCastUrl}\u2069", style = tabularNumberStyle(10f, FontWeight.Bold, p.tx2), maxLines = 1)
+                    }
+                }
+
+                // کارت راهنمای ۴ قابلیت واقعی AirPlay Pro + پل به AirScreen/AirReceiver
+                DashCard(modifier = Modifier.weight(1f).fillMaxHeight(), radius = 18.dp, backgroundColor = Color(0xFF0A0D14)) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                DashPill(
+                                    if (cp.airPlayBonjourActive) "AirPlay Bonjour ✓" else "AirPlay Port 7000",
+                                    if (cp.airPlayBonjourActive) p.accSoft else p.track,
+                                    if (cp.airPlayBonjourActive) p.acc else p.tx2
+                                )
+                                DashPill(
+                                    if (cp.airCastRunning) "Live Cast Active ✓" else "Companion 8765",
+                                    violet.copy(alpha = 0.22f),
+                                    violet
+                                )
+                            }
+                            Text("قابلیت‌های واقعی فعال پس از اسکن QR روی هات‌اسپات آیفون:", color = p.cool, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("• استریم زنده تصویر / دوربین و ارسال عکس روی همین صفحه (پشتیبانی AirPlay Photo + Live Stream)", color = p.tx, fontSize = 11.sp)
+                            Text("• ارسال فوری مقصد از آیفون به نقشه MapLibre خودرو با یک کلیک", color = p.tx, fontSize = 11.sp)
+                            Text("• ارسال لینک مستقیم ویدیو/فیلم (MP4/HLS) برای پخش سخت‌افزاری روی مانیتور", color = p.tx, fontSize = 11.sp)
+                            Text("• ریموت زنده موزیک، صدا، حالت‌های ECO/SPORT/SPORT+ و «هی آرسین» روی آیفون", color = p.tx, fontSize = 11.sp)
+                        }
+
+                        if (cp.thirdPartyAirPlayName != null) {
+                            DashActionButton(
+                                label = "اجرای گیرنده نصب‌شده: ${cp.thirdPartyAirPlayName}",
+                                accent = true,
+                                height = 36.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { vm.launchThirdPartyAirPlay() }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
+
+private fun generateQrCodeBitmap(content: String, sizePx: Int): Bitmap? = runCatching {
+    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
+    for (x in 0 until sizePx) {
+        for (y in 0 until sizePx) {
+            bmp.setPixel(x, y, if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+    }
+    bmp
+}.getOrNull()
 
 @Composable
 private fun StatusChipCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {

@@ -90,6 +90,14 @@ class PrefsStore(context: Context) {
         get() = prefs.getInt("veh_octane_ron", 95)
         set(value) = prefs.edit().putInt("veh_octane_ron", value).apply()
 
+    var wakeWordEnabled: Boolean
+        get() = prefs.getBoolean("hey_arsin_wake", true)
+        set(value) = prefs.edit().putBoolean("hey_arsin_wake", value).apply()
+
+    var autoCheckUpdates: Boolean
+        get() = prefs.getBoolean("auto_check_updates", true)
+        set(value) = prefs.edit().putBoolean("auto_check_updates", value).apply()
+
     var dspEnabled: Boolean
         get() = prefs.getBoolean("dsp_enabled", true)
         set(value) = prefs.edit().putBoolean("dsp_enabled", value).apply()

@@ -11,6 +11,7 @@
 *.jks
 *.keystore
 !signing/debug.keystore
+!app/arsin-release.keystore
 local.env
 *.apk
 *.aab

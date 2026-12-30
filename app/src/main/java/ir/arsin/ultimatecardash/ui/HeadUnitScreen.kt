@@ -51,6 +51,7 @@ import ir.arsin.ultimatecardash.ui.apps.VideosApp
 import ir.arsin.ultimatecardash.ui.apps.WaterTanksApp
 import ir.arsin.ultimatecardash.ui.apps.WeatherApp
 import ir.arsin.ultimatecardash.ui.apps.WindshieldHudApp
+import ir.arsin.ultimatecardash.ui.chrome.AppUpdateBannerOverlay
 import ir.arsin.ultimatecardash.ui.chrome.AssistantBannerOverlay
 import ir.arsin.ultimatecardash.ui.chrome.BottomBar
 import ir.arsin.ultimatecardash.ui.chrome.DashCard
@@ -236,7 +237,19 @@ fun HeadUnitScreen(
             )
         }
 
-        // Voice Assistant Banner
+        // OTA Update Available Banner (User-approved download & seamless in-place overwrite!)
+        if ((state.appUpdate.updateAvailable && !state.appUpdate.bannerDismissed) || state.appUpdate.downloading) {
+            AppUpdateBannerOverlay(
+                state = state,
+                onInstallClick = { vm.downloadAndInstallAppUpdate(activity) },
+                onDismiss = { vm.dismissUpdateBanner() },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 48.dp)
+            )
+        }
+
+        // Voice Assistant Banner ("Hey Arsin")
         if (state.assistantListening || state.assistantTranscript.isNotBlank() || state.assistantReply.isNotBlank()) {
             AssistantBannerOverlay(
                 state = state,

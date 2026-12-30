@@ -12,8 +12,8 @@ android {
         applicationId = "ir.arsin.ultimatecardash"
         minSdk = 26 // Android 8.0 Oreo — wide compatibility with Chinese aftermarket head units
         targetSdk = 35
-        versionCode = 200
-        versionName = "2.0.0"
+        versionCode = 210
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -30,6 +30,18 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            // Unified open-source signing keystore so EVERY local & GitHub Actions release APK
+            // shares the exact same certificate and overwrites cleanly in-place with zero conflict!
+            val ksFile = file(System.getenv("ARSIN_KEYSTORE_PATH") ?: "arsin-release.keystore")
+            storeFile = ksFile
+            storePassword = System.getenv("ARSIN_STORE_PASS") ?: "arsin_dash_open_2026"
+            keyAlias = System.getenv("ARSIN_KEY_ALIAS") ?: "arsin_car_dash"
+            keyPassword = System.getenv("ARSIN_KEY_PASS") ?: "arsin_dash_open_2026"
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
@@ -42,8 +54,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Use debug signing if no release keystore env vars are provided so local & CI release APKs are immediately installable
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -101,6 +112,9 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
+
+    // ZXing Core (pure-Java ISO QR Code generator for 1-scan iPhone AirPlay/Cast pairing, ~400KB)
+    implementation("com.google.zxing:core:3.5.3")
 
     // Unit testing
     testImplementation("junit:junit:4.13.2")

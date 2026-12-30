@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -88,7 +89,8 @@ fun SettingsAndOptimizerApp(state: DashUiState, vm: DashViewModel, activity: Act
         Triple(3, Icons.Rounded.Lock, tr("Car Lock & Kiosk", "قفل خودرو و کیوسک")),
         Triple(4, Icons.Rounded.Bolt, tr("Debloat & Turbo", "سبک‌سازی اندروید")),
         Triple(5, Icons.Rounded.Usb, tr("Hardware & MCU", "MCU و شبیه‌ساز")),
-        Triple(6, Icons.Rounded.Mic, tr("Voice & Maps", "صوت و نقشه"))
+        Triple(6, Icons.Rounded.Mic, tr("Hey Arsin & Maps", "دستیار آرسین و نقشه")),
+        Triple(7, Icons.Rounded.SystemUpdate, tr("App Updates (OTA)", "آپدیت و بروزرسانی"))
     )
 
     Row(
@@ -130,6 +132,7 @@ fun SettingsAndOptimizerApp(state: DashUiState, vm: DashViewModel, activity: Act
                 4 -> SafeDebloatTurboTab(state, vm)
                 5 -> HardwareAndMcuTab(state, vm)
                 6 -> VoiceAndMapsTab(state, vm)
+                7 -> AppUpdatesOtaTab(state, vm, activity)
             }
         }
     }
@@ -527,7 +530,26 @@ private fun VoiceAndMapsTab(state: DashUiState, vm: DashViewModel) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(tr("Offline Maps & Voice Assistant", "نقشه آفلاین و دستیار صوتی"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(tr("\"Hey Arsin\" Voice Assistant & Offline Maps", "دستیار صوتی «هی آرسین» و نقشه آفلاین"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+
+        DashCard(radius = 18.dp, topAccentBar = if (state.assistantWakeActive) p.acc else p.cool) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingSwitchRow(
+                    title = tr("Always-Listening \"Hey Arsin\" / \"هی آرسین\" Wake Word", "شنود پیوسته کلمه بیدارباش «Hey Arsin / هی آرسین»"),
+                    checked = state.assistantWakeWordEnabled
+                ) { vm.setHeyArsinWakeWordEnabled(it) }
+                Text(
+                    text = if (state.assistantWakeActive) "میکروفون در حال گوش دادن به «Hey Arsin» یا «هی آرسین» است ✓"
+                    else "با صدا زدن «Hey Arsin» یا «هی آرسین» جواب می‌دهد و فرمان‌ها را اجرا می‌کند (مثال: هی آرسین حالت اسپرت / وضعیت ماشین / خطایابی کن / کارپلی).",
+                    color = if (state.assistantWakeActive) p.acc else p.tx2,
+                    fontSize = 11.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DashActionButton(label = tr("Talk to Arsin Now", "صحبت با آرسین"), icon = Icons.Rounded.Mic, accent = true, height = 40.dp, onClick = { vm.startVoiceAssistant() })
+                    DashActionButton(label = tr("Test \"Car Status\"", "تست «وضعیت ماشین»"), height = 40.dp, onClick = { vm.submitVoiceText("هی آرسین وضعیت ماشین") })
+                }
+            }
+        }
 
         OutlinedTextField(
             value = tilesPath,
@@ -549,12 +571,99 @@ private fun VoiceAndMapsTab(state: DashUiState, vm: DashViewModel) {
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.cool, unfocusedBorderColor = p.line),
             modifier = Modifier.fillMaxWidth()
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DashActionButton(label = tr("Save LLM Endpoint", "ذخیره آدرس LLM"), onClick = { vm.setLlmEndpoint(llmUrl); vm.showToast("LLM endpoint saved") })
-            DashActionButton(label = tr("Test Voice Assistant", "تست دستیار صوتی"), icon = Icons.Rounded.Mic, accent = true, onClick = { vm.startVoiceAssistant() })
+        DashActionButton(label = tr("Save LLM Endpoint", "ذخیره آدرس LLM"), height = 40.dp, onClick = { vm.setLlmEndpoint(llmUrl); vm.showToast("LLM endpoint saved") })
+    }
+}
+
+@Composable
+private fun AppUpdatesOtaTab(state: DashUiState, vm: DashViewModel, activity: Activity) {
+    val p = LocalDashPalette.current
+    val upd = state.appUpdate
+    var autoCheck by remember { mutableStateOf(vm.prefs.autoCheckUpdates) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text("سیستم بروزرسانی خودکار (OTA GitHub Releases)", color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                Text("نسخه فعلی: v${upd.currentVersion} · امضای یکپارچه (نصب مستقیم روی نسخه قبلی بدون پاک شدن تنظیمات ✓)", color = p.acc, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            DashActionButton(
+                label = if (upd.checking) "در حال بررسی..." else "بررسی آپدیت جدید",
+                icon = Icons.Rounded.SystemUpdate,
+                accent = true,
+                height = 42.dp,
+                onClick = { vm.checkAppUpdates(manual = true) }
+            )
         }
 
-        Text("ArsinUltimateCarDash v1.1.0 (MIT) · Android 8.0+ (API 26) Modular Cockpit.", color = p.tx2, fontSize = 12.sp)
+        SettingSwitchRow("بررسی خودکار نسخه جدید هنگام روشن شدن مانیتور (نصب فقط با تأیید شما)", autoCheck) {
+            autoCheck = it
+            vm.setAutoCheckUpdates(it)
+        }
+
+        DashCard(radius = 18.dp, topAccentBar = if (upd.updateAvailable) p.acc else p.cool) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(upd.statusText, color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                if (upd.errorMessage.isNotBlank()) {
+                    Text(upd.errorMessage, color = p.heat, fontSize = 12.sp)
+                }
+                if (upd.latestVersion.isNotBlank()) {
+                    Text("جدیدترین نسخه گیت‌هاب: ${upd.latestVersion} · فایل متناسب CPU: ${upd.apkAssetName.ifBlank { "--" }} (${"%.1f".format(upd.apkSizeMb)} MB)", color = p.cool, fontSize = 12.sp)
+                }
+                if (upd.releaseNotes.isNotBlank()) {
+                    Text(upd.releaseNotes, color = p.tx2, fontSize = 11.sp, maxLines = 6)
+                }
+                if (upd.downloading) {
+                    LinearProgressIndicator(
+                        progress = { upd.downloadProgressPct / 100f },
+                        color = p.acc,
+                        trackColor = p.track,
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (upd.updateAvailable && !upd.downloading) {
+                        DashActionButton(
+                            label = "دانلود و نصب روی نسخه قبلی (${upd.latestVersion})",
+                            icon = Icons.Rounded.SystemUpdate,
+                            accent = true,
+                            height = 44.dp,
+                            onClick = { vm.downloadAndInstallAppUpdate(activity) }
+                        )
+                    }
+                    if (upd.downloadedApkPath.isNotBlank() && !upd.downloading) {
+                        DashActionButton(
+                            label = "اجرای مجدد نصاب APK دانلودشده",
+                            height = 44.dp,
+                            onClick = { vm.installAlreadyDownloadedUpdate() }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ابزار یک‌بار مصرف مهاجرت تمیز در صورت نصب نسخه خیلی قدیمی v1.x با کلید Debug
+        DashCard(radius = 18.dp, topAccentBar = p.warn) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("رفع خطای تداخل امضا (فقط هنگام ارتقا از نسخه‌های قدیمی v1.x / v2.0)", color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("از v2.1.0 به بعد همه بیلدها امضای واحد دارند و مستقیم روی هم نصب می‌شوند. اگر نسخه قدیمی دارید، این دکمه تنظیمات را بکاپ گرفته و نسخه قبلی را تمیز حذف می‌کند.", color = p.tx2, fontSize = 11.sp)
+                }
+                DashActionButton(
+                    label = "بکاپ و حذف تمیز قبلی",
+                    danger = true,
+                    height = 40.dp,
+                    onClick = { vm.backupAndMigrateLegacyApk() }
+                )
+            }
+        }
     }
 }
 
