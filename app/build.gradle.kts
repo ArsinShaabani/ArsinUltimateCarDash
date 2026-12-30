@@ -12,8 +12,8 @@ android {
         applicationId = "ir.arsin.ultimatecardash"
         minSdk = 26 // Android 8.0 Oreo — wide compatibility with Chinese aftermarket head units
         targetSdk = 35
-        versionCode = 130
-        versionName = "1.3.0"
+        versionCode = 200
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

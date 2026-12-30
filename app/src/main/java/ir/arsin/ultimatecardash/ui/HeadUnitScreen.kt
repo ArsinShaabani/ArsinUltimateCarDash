@@ -29,6 +29,7 @@ import ir.arsin.ultimatecardash.ui.apps.AndroidAppDrawerApp
 import ir.arsin.ultimatecardash.ui.apps.AudioDspApp
 import ir.arsin.ultimatecardash.ui.apps.CamerasApp
 import ir.arsin.ultimatecardash.ui.apps.CarDiagProApp
+import ir.arsin.ultimatecardash.ui.apps.CarPlayHubApp
 import ir.arsin.ultimatecardash.ui.apps.ClimateApp
 import ir.arsin.ultimatecardash.ui.apps.EnergyObdApp
 import ir.arsin.ultimatecardash.ui.apps.HomeCockpitApp
@@ -41,6 +42,7 @@ import ir.arsin.ultimatecardash.ui.apps.PicturesApp
 import ir.arsin.ultimatecardash.ui.apps.RadioApp
 import ir.arsin.ultimatecardash.ui.apps.SettingsAndOptimizerApp
 import ir.arsin.ultimatecardash.ui.apps.ShipsScopeApp
+import ir.arsin.ultimatecardash.ui.apps.SportTuneProApp
 import ir.arsin.ultimatecardash.ui.apps.TpmsAndHealthApp
 import ir.arsin.ultimatecardash.ui.apps.TrackDragApp
 import ir.arsin.ultimatecardash.ui.apps.TrailsApp
@@ -51,13 +53,20 @@ import ir.arsin.ultimatecardash.ui.apps.WeatherApp
 import ir.arsin.ultimatecardash.ui.apps.WindshieldHudApp
 import ir.arsin.ultimatecardash.ui.chrome.AssistantBannerOverlay
 import ir.arsin.ultimatecardash.ui.chrome.BottomBar
+import ir.arsin.ultimatecardash.ui.chrome.DashCard
 import ir.arsin.ultimatecardash.ui.chrome.DashPill
 import ir.arsin.ultimatecardash.ui.chrome.KnobPanelPopup
 import ir.arsin.ultimatecardash.ui.chrome.LauncherGrid
 import ir.arsin.ultimatecardash.ui.chrome.OnScreenRotaryDial
 import ir.arsin.ultimatecardash.ui.chrome.SafetyNoticeOverlay
 import ir.arsin.ultimatecardash.ui.chrome.StatusBar
+import ir.arsin.ultimatecardash.ui.chrome.VehicleBodySilhouetteCanvas
 import ir.arsin.ultimatecardash.ui.chrome.VolumeHudOverlay
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 
 /**
  * Root automotive cockpit layout for ArsinUltimateCarDash v1.1:
@@ -111,6 +120,8 @@ fun HeadUnitScreen(
                     DashAppId.TRIP -> TripComputerApp(state, vm)
                     DashAppId.ENERGY -> EnergyObdApp(state, vm)
                     DashAppId.DIAG -> CarDiagProApp(state, vm)
+                    DashAppId.CARPLAY -> CarPlayHubApp(state, vm)
+                    DashAppId.SPORT -> SportTuneProApp(state, vm)
                     DashAppId.DSP -> AudioDspApp(state, vm)
                     DashAppId.HUD -> WindshieldHudApp(state, vm)
                     DashAppId.WATER -> WaterTanksApp(state, vm)
@@ -263,6 +274,31 @@ fun HeadUnitScreen(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+
+        // Live Decoded Car Door Open Alert Popup (Peugeot 206 EcoMux / Canbus Box)
+        if (state.body.doorPopupVisible && state.body.anyDoorOpen && !isHud) {
+            DashCard(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 18.dp)
+                    .width(188.dp),
+                radius = 22.dp,
+                topAccentBar = p.heat,
+                borderColor = p.heat.copy(alpha = 0.7f),
+                onClick = { vm.dismissDoorPopup() }
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("درب خودرو باز است!", color = p.heat, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(6.dp))
+                    VehicleBodySilhouetteCanvas(body = state.body, modifier = Modifier.size(width = 148.dp, height = 190.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text("لمس برای بستن اعلان", color = p.tx2, fontSize = 10.sp)
+                }
             }
         }
 

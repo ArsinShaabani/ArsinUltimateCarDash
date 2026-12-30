@@ -8,11 +8,16 @@ import android.net.wifi.WifiManager
 import ir.arsin.ultimatecardash.hardware.AudioAndMediaEngine
 import ir.arsin.ultimatecardash.hardware.AudioDspEngine
 import ir.arsin.ultimatecardash.hardware.CanObdEngine
+import ir.arsin.ultimatecardash.hardware.CarPlayWirelessEngine
+import ir.arsin.ultimatecardash.hardware.CarlinkitProtocolCodec
 import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
 import ir.arsin.ultimatecardash.hardware.GodwitDialUsbManager
 import ir.arsin.ultimatecardash.hardware.HeadUnitMcuBridge
 import ir.arsin.ultimatecardash.hardware.LevelSensorEngine
 import ir.arsin.ultimatecardash.hardware.LocationAndTrackEngine
+import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
+import ir.arsin.ultimatecardash.hardware.SportTuningController
+import ir.arsin.ultimatecardash.hardware.VehicleBodyDecoderEngine
 import ir.arsin.ultimatecardash.hardware.VoiceAssistantEngine
 import ir.arsin.ultimatecardash.system.KioskAndDebloatManager
 import ir.arsin.ultimatecardash.system.PrefsStore
@@ -75,6 +80,15 @@ class DashViewModel(private val appContext: Context) {
                 customDisplacementL = prefs.customDisplacementL,
                 volumetricEfficiencyPct = prefs.volumetricEfficiencyPct,
                 speedCorrectionPct = prefs.speedCorrectionPct
+            ),
+            body = VehicleBodyState(profile = prefs.bodyCanProfile),
+            sport = SportTuneState(
+                driveMode = prefs.sportDriveMode,
+                vehicleMassKg = prefs.vehicleMassKg,
+                redlineRpm = prefs.redlineRpm,
+                shiftLightRpm = prefs.shiftLightRpm,
+                drivetrainLossPct = prefs.drivetrainLossPct,
+                octaneRon = prefs.octaneRon
             ),
             dsp = AudioDspState(
                 enabled = prefs.dspEnabled,
@@ -162,6 +176,43 @@ class DashViewModel(private val appContext: Context) {
     }
 
     private val dspEngine = AudioDspEngine()
+    private val sportController = SportTuningController(appContext)
+
+    val carPlayEngine = CarPlayWirelessEngine(
+        context = appContext,
+        scope = scope,
+        onStateUpdate = { cp -> _state.update { it.copy(carPlay = cp) } }
+    )
+
+    val bodyDecoderEngine = VehicleBodyDecoderEngine(
+        context = appContext,
+        onBodyUpdate = { bodyState, swcAction ->
+            _state.update { st ->
+                val nextClimate = st.climate.copy(
+                    outsideTempC = bodyState.outsideTempC.roundToInt(),
+                    acOn = bodyState.acCompressorOn,
+                    fanLevel = bodyState.acBlowerLevel.coerceIn(0, 7)
+                )
+                val nextGear = if (bodyState.reverseActive) "R" else st.obd.gear
+                st.copy(
+                    body = bodyState,
+                    climate = nextClimate,
+                    obd = st.obd.copy(gear = nextGear)
+                )
+            }
+            if (swcAction != null) {
+                when (swcAction) {
+                    Peugeot206BodyCanDecoder.SwcAction.VOL_UP -> adjustVolume(+4)
+                    Peugeot206BodyCanDecoder.SwcAction.VOL_DOWN -> adjustVolume(-4)
+                    Peugeot206BodyCanDecoder.SwcAction.MUTE -> toggleMute()
+                    Peugeot206BodyCanDecoder.SwcAction.NEXT_TRACK -> nextTrack()
+                    Peugeot206BodyCanDecoder.SwcAction.PREV_TRACK -> prevTrack()
+                    Peugeot206BodyCanDecoder.SwcAction.SOURCE -> openApp(if (_state.value.activeApp == DashAppId.MEDIA) DashAppId.RADIO else DashAppId.MEDIA)
+                    Peugeot206BodyCanDecoder.SwcAction.VOICE -> startVoiceAssistant()
+                }
+            }
+        }
+    )
 
     val obdEngine = CanObdEngine(
         context = appContext,
@@ -175,16 +226,33 @@ class DashViewModel(private val appContext: Context) {
                     lowVoltAlert -> "Low Car Battery (${"%.1f".format(obd.batteryVolts)}V) — Start engine!"
                     else -> ""
                 }
+                val mergedObd = obd.copy(profile = st.obd.profile)
+                val updatedSport = sportController.onTelemetryTick(
+                    current = st.sport,
+                    obd = mergedObd,
+                    gpsSpeedKmh = st.gps.speedKmh,
+                    pitchDeg = st.level.pitchDeg,
+                    rollDeg = st.level.rollDeg
+                )
+                // Auto-lock Diag Edit Mode if vehicle starts moving above 3 km/h for safety!
+                val safeDiag = if (mergedObd.speedKmh > 3 && st.diag.editModeUnlocked) {
+                    st.diag.copy(editModeUnlocked = false)
+                } else st.diag
                 st.copy(
-                    obd = obd.copy(profile = st.obd.profile),
+                    obd = mergedObd,
+                    diag = safeDiag,
+                    sport = updatedSport,
                     alertMessage = alert
                 )
             }
         },
         onTerminalLine = { line ->
             _state.update { st ->
-                st.copy(obdTerminalLines = (st.obdTerminalLines + line).takeLast(40))
+                st.copy(obdTerminalLines = (st.obdTerminalLines + line).takeLast(50))
             }
+        },
+        onRawCanLine = { rawLine ->
+            bodyDecoderEngine.feedRawCanLine(rawLine)
         }
     )
 
@@ -240,6 +308,9 @@ class DashViewModel(private val appContext: Context) {
         obdEngine.setCalibration(prefs.customDisplacementL, prefs.volumetricEfficiencyPct, prefs.speedCorrectionPct)
         val initDsp = _state.value.dsp
         dspEngine.applyState(initDsp.enabled, initDsp.bandsDb, initDsp.bassBoostPct, initDsp.virtualizerPct)
+        bodyDecoderEngine.setState(_state.value.body)
+        bodyDecoderEngine.start()
+        carPlayEngine.inspectEnvironment()
         locationEngine.start()
         levelEngine.start()
         if (AddonModuleId.USB_ROTARY_DIALS in _state.value.enabledAddons) {
@@ -262,6 +333,9 @@ class DashViewModel(private val appContext: Context) {
         locationEngine.stop()
         levelEngine.stop()
         dialUsbManager.stop()
+        bodyDecoderEngine.stop()
+        carPlayEngine.release()
+        sportController.stopCsvLog()
         obdEngine.disconnect()
         audioEngine.release()
         dspEngine.release()
@@ -647,6 +721,202 @@ class DashViewModel(private val appContext: Context) {
         prefs.speedCorrectionPct = v
         obdEngine.setCalibration(_state.value.diag.customDisplacementL, _state.value.diag.volumetricEfficiencyPct, v)
         _state.update { it.copy(diag = it.diag.copy(speedCorrectionPct = v)) }
+    }
+
+    // --- Persian Diag Pro: Safe / Two-Step Edit Mode, UDS Services & 206 Body CAN Decoder ---
+
+    fun setDiagEditMode(unlocked: Boolean) {
+        if (unlocked && _state.value.obd.speedKmh > 3) {
+            showToast("خطای ایمنی: ورود به حالت ویرایش فقط در حالت توقف کامل خودرو مجاز است!")
+            return
+        }
+        _state.update { it.copy(diag = it.diag.copy(editModeUnlocked = unlocked)) }
+        showToast(if (unlocked) "حالت ویرایش و تنظیمات باز شد (احتیاط!)" else "بازگشت به حالت نمایش ایمن (فقط خواندنی)")
+    }
+
+    fun setDiagFastPoll(enabled: Boolean) {
+        obdEngine.setFastPollMode(enabled)
+        _state.update { it.copy(diag = it.diag.copy(fastPollEnabled = enabled)) }
+        showToast(if (enabled) "حالت نمونه‌برداری فوق‌سریع OBD فعال شد (Sport Hz)" else "نمونه‌برداری استاندارد OBD فعال شد")
+    }
+
+    fun sendDiagUdsCommand(cmd: String, titleFa: String) {
+        if (!_state.value.diag.editModeUnlocked) {
+            showToast("ابتدا «حالت ویرایش» را با تأیید ایمنی فعال کنید")
+            return
+        }
+        obdEngine.sendUdsDiagnosticRequest(cmd) { reply ->
+            scope.launch {
+                _state.update { it.copy(diag = it.diag.copy(lastUdsResponse = "$titleFa [$cmd] -> $reply")) }
+                showToast("$titleFa: ${reply.take(40)}")
+            }
+        }
+    }
+
+    fun setBodyCanProfile(profile: BodyCanProfile) {
+        prefs.bodyCanProfile = profile
+        val next = _state.value.body.copy(profile = profile, sourceLabel = profile.labelFa)
+        bodyDecoderEngine.setState(next)
+        _state.update { it.copy(body = next) }
+        showToast("پروفایل شبکه بدنه: ${profile.labelFa}")
+    }
+
+    fun dismissDoorPopup() {
+        val next = _state.value.body.copy(doorPopupVisible = false)
+        bodyDecoderEngine.setState(next)
+        _state.update { it.copy(body = next) }
+    }
+
+    fun simulateBodyCanFrame(rawFrame: String) {
+        bodyDecoderEngine.feedRawCanLine(rawFrame)
+        showToast("فریم CAN بدنه دیکود شد: $rawFrame")
+    }
+
+    fun toggleDemoDoor(doorKey: String) {
+        val b = _state.value.body
+        val next = when (doorKey) {
+            "FL" -> b.copy(frontLeftDoorOpen = !b.frontLeftDoorOpen)
+            "FR" -> b.copy(frontRightDoorOpen = !b.frontRightDoorOpen)
+            "RL" -> b.copy(rearLeftDoorOpen = !b.rearLeftDoorOpen)
+            "RR" -> b.copy(rearRightDoorOpen = !b.rearRightDoorOpen)
+            "TRUNK" -> b.copy(trunkOpen = !b.trunkOpen)
+            "HOOD" -> b.copy(hoodOpen = !b.hoodOpen)
+            else -> b
+        }.let { it.copy(doorPopupVisible = it.anyDoorOpen, sourceLabel = "تست گرافیکی بدنه ۲۰۶ ✓") }
+        bodyDecoderEngine.setState(next)
+        _state.update { it.copy(body = next) }
+    }
+
+    fun startCanFrameLearning() {
+        bodyDecoderEngine.captureLearningBaseline()
+        _state.update {
+            it.copy(
+                body = it.body.copy(
+                    learningActive = true,
+                    learningHint = "وضعیت پایه شبکه ثبت شد — حالا درب موردنظر را باز کنید یا دکمه فرمان را بزنید و ذخیره کنید."
+                )
+            )
+        }
+        sendObdTerminalCmd("ATH1")
+        sendObdTerminalCmd("ATMA")
+    }
+
+    fun finishCanFrameLearning(signalKey: String, labelFa: String) {
+        val rule = bodyDecoderEngine.completeLearningSignal(signalKey, labelFa)
+        if (rule != null) {
+            showToast("سیگنال $labelFa روی آیدی 0x${rule.canIdHex} بایت ${rule.byteIndex} یاد گرفته شد ✓")
+        } else {
+            _state.update { it.copy(body = it.body.copy(learningActive = false)) }
+            showToast("تغییری در فریم‌های CAN ثبت نشد — مطمئن شوید اتصال CAN بدنه برقرار است.")
+        }
+    }
+
+    // --- Wireless Apple CarPlay Hub (3-Tier: Native Chip / Carlinkit USB / Zero-Chip AirCast) ---
+
+    fun refreshCarPlayHub() = carPlayEngine.inspectEnvironment()
+    fun setCarPlayMode(mode: CarPlayMode) = carPlayEngine.selectMode(mode)
+    fun toggleCarPlaySidebar() = carPlayEngine.toggleSidebar()
+
+    fun launchNativeCarPlay() {
+        if (!carPlayEngine.launchNativeChipCarPlay()) {
+            showToast("اپ چیپ داخلی (ZLINK/TLink/CarLink) روی این مانیتور یافت نشد — از حالت Carlinkit یا AirCast استفاده کنید!")
+        }
+    }
+
+    fun startCarlinkitUsb(surface: android.view.Surface?, width: Int, height: Int) =
+        carPlayEngine.startCarlinkitUsbStream(surface, width, height)
+
+    fun stopCarlinkitUsb() = carPlayEngine.stopCarlinkitUsbStream()
+    fun sendCarlinkitTouch(action: Int, xNorm: Float, yNorm: Float) = carPlayEngine.sendCarlinkitTouch(action, xNorm, yNorm)
+    fun triggerCarPlaySiri() {
+        carPlayEngine.sendCarlinkitCommand(CarlinkitProtocolCodec.CMD_SIRI)
+        startVoiceAssistant()
+    }
+
+    fun toggleAirCastReceiver() = carPlayEngine.toggleAirCastServer()
+
+    // --- Sport & Tune Telemetry Pro (Virtual Dyno, 2D Tuning Lab, 4 Drive Modes, CSV Logger) ---
+
+    fun setSportDriveMode(mode: SportDriveMode) {
+        prefs.sportDriveMode = mode
+        val fastPoll = mode == SportDriveMode.SPORT || mode == SportDriveMode.SPORT_PLUS_TUNED
+        obdEngine.setFastPollMode(fastPoll)
+        val nextRedline = if (mode == SportDriveMode.SPORT_PLUS_TUNED) maxOf(_state.value.sport.redlineRpm, 7000) else _state.value.sport.redlineRpm.coerceAtMost(6500)
+        _state.update {
+            it.copy(
+                diag = it.diag.copy(fastPollEnabled = fastPoll),
+                sport = it.sport.copy(
+                    driveMode = mode,
+                    shiftLightRpm = mode.defaultShiftRpm,
+                    redlineRpm = nextRedline
+                )
+            )
+        }
+        showToast("حالت رانندگی: ${mode.labelFa} (${mode.labelEn})")
+    }
+
+    fun setVehicleMassKg(massKg: Int) {
+        val v = massKg.coerceIn(700, 3500)
+        prefs.vehicleMassKg = v
+        _state.update { it.copy(sport = it.sport.copy(vehicleMassKg = v)) }
+    }
+
+    fun setRedlineRpm(rpm: Int) {
+        val v = rpm.coerceIn(5000, 8500)
+        prefs.redlineRpm = v
+        _state.update { it.copy(sport = it.sport.copy(redlineRpm = v)) }
+    }
+
+    fun setShiftLightRpm(rpm: Int) {
+        val v = rpm.coerceIn(2200, 8000)
+        prefs.shiftLightRpm = v
+        _state.update { it.copy(sport = it.sport.copy(shiftLightRpm = v)) }
+    }
+
+    fun setDrivetrainLossPct(pct: Int) {
+        val v = pct.coerceIn(8, 28)
+        prefs.drivetrainLossPct = v
+        _state.update { it.copy(sport = it.sport.copy(drivetrainLossPct = v)) }
+    }
+
+    fun setOctaneRon(ron: Int) {
+        val v = ron.coerceIn(87, 105)
+        prefs.octaneRon = v
+        _state.update { it.copy(sport = it.sport.copy(octaneRon = v)) }
+    }
+
+    fun resetSportDynoAndTuning() {
+        _state.update {
+            it.copy(
+                sport = it.sport.copy(
+                    peakWhp = 0f,
+                    peakBhp = 0f,
+                    peakTorqueNm = 0f,
+                    peakAccelG = 0f,
+                    peakBrakeG = 0f,
+                    peakLateralG = 0f,
+                    sixtyToHundredSec = null,
+                    hundredToTwoHundredSec = null,
+                    brake100To0Meters = null,
+                    dynoCurve = emptyList(),
+                    tuningMap = defaultTuningMapCells()
+                )
+            )
+        }
+        showToast("رکوردهای داینو، شتاب و جدول تیونینگ ریست شدند")
+    }
+
+    fun toggleSportCsvLogging() {
+        val cur = _state.value.sport
+        if (cur.csvLoggingActive) {
+            val path = sportController.stopCsvLog()
+            _state.update { it.copy(sport = it.sport.copy(csvLoggingActive = false, lastCsvPath = path)) }
+            showToast("فایل CSV دیتالاگ ذخیره شد (${cur.csvSamplesLogged} نمونه)")
+        } else {
+            val path = sportController.startCsvLog(cur.driveMode)
+            _state.update { it.copy(sport = it.sport.copy(csvLoggingActive = true, csvSamplesLogged = 0, lastCsvPath = path)) }
+            showToast("ضبط دیتالاگ تیونینگ (CSV) آغاز شد ✓")
+        }
     }
 
     fun sendObdTerminalCmd(cmd: String) = obdEngine.sendCustomTerminalCommand(cmd)

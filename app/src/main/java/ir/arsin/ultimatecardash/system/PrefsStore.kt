@@ -3,10 +3,12 @@ package ir.arsin.ultimatecardash.system
 import android.content.Context
 import android.content.SharedPreferences
 import ir.arsin.ultimatecardash.core.AddonModuleId
+import ir.arsin.ultimatecardash.core.BodyCanProfile
 import ir.arsin.ultimatecardash.core.DashAccentPreset
 import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.core.SpeedometerStyle
+import ir.arsin.ultimatecardash.core.SportDriveMode
 
 class PrefsStore(context: Context) {
     private val prefs: SharedPreferences =
@@ -59,6 +61,34 @@ class PrefsStore(context: Context) {
     var speedCorrectionPct: Int
         get() = prefs.getInt("speed_corr_pct", 0)
         set(value) = prefs.edit().putInt("speed_corr_pct", value).apply()
+
+    var bodyCanProfile: BodyCanProfile
+        get() = BodyCanProfile.fromId(prefs.getString("body_can_profile", "ecomux_crouse") ?: "ecomux_crouse")
+        set(value) = prefs.edit().putString("body_can_profile", value.id).apply()
+
+    var sportDriveMode: SportDriveMode
+        get() = SportDriveMode.fromId(prefs.getString("sport_drive_mode", "sport") ?: "sport")
+        set(value) = prefs.edit().putString("sport_drive_mode", value.id).apply()
+
+    var vehicleMassKg: Int
+        get() = prefs.getInt("veh_mass_kg", 1125)
+        set(value) = prefs.edit().putInt("veh_mass_kg", value).apply()
+
+    var redlineRpm: Int
+        get() = prefs.getInt("veh_redline_rpm", 6500)
+        set(value) = prefs.edit().putInt("veh_redline_rpm", value).apply()
+
+    var shiftLightRpm: Int
+        get() = prefs.getInt("veh_shift_rpm", 5900)
+        set(value) = prefs.edit().putInt("veh_shift_rpm", value).apply()
+
+    var drivetrainLossPct: Int
+        get() = prefs.getInt("veh_dt_loss", 14)
+        set(value) = prefs.edit().putInt("veh_dt_loss", value).apply()
+
+    var octaneRon: Int
+        get() = prefs.getInt("veh_octane_ron", 95)
+        set(value) = prefs.edit().putInt("veh_octane_ron", value).apply()
 
     var dspEnabled: Boolean
         get() = prefs.getBoolean("dsp_enabled", true)

@@ -1,6 +1,7 @@
+@file:Suppress("DEPRECATION")
+
 package ir.arsin.ultimatecardash.hardware
 
-import android.content.Context
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer

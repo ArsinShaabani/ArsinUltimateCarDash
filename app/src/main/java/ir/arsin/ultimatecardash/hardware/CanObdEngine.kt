@@ -504,7 +504,8 @@ class CanObdEngine(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onStateUpdate: (VehicleObdState) -> Unit,
-    private val onTerminalLine: (String) -> Unit = {}
+    private val onTerminalLine: (String) -> Unit = {},
+    private val onRawCanLine: (String) -> Unit = {}
 ) {
     companion object {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -516,9 +517,14 @@ class CanObdEngine(
     private var bleScanJob: Job? = null
     private var transport: ObdTransport? = null
     @Volatile private var terminalBusy = false
+    @Volatile private var fastPollMode = false
     @Volatile private var customDisplacementL: Float = 1.587f
     @Volatile private var volumetricEfficiency: Float = 0.82f
     @Volatile private var speedCorrectionPct: Int = 0
+
+    fun setFastPollMode(enabled: Boolean) {
+        fastPollMode = enabled
+    }
 
     fun setCalibration(displacementL: Float, vePct: Int, speedCorrPct: Int) {
         customDisplacementL = displacementL.coerceIn(0.8f, 6.5f)
@@ -716,7 +722,7 @@ class CanObdEngine(
                     onStateUpdate(current)
                 }.isSuccess
                 if (!ok) break
-                delay(280)
+                delay(if (fastPollMode) 115 else 280)
             }
             disconnect()
             onStatus("OBD-II disconnected")
@@ -857,10 +863,33 @@ class CanObdEngine(
             val resp = runCatching { tr.sendCommand(cmd, timeout) }.getOrElse { "ERR: ${it.message}" }
             if (cmd == "ATMA") runCatching { tr.sendCommand("", 400) }
             terminalBusy = false
-            val lines = resp.split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }.take(14)
+            val lines = resp.split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }.take(24)
             onTerminalLine("> $cmd")
-            lines.forEach { onTerminalLine("  $it") }
+            lines.forEach { line ->
+                onTerminalLine("  $line")
+                onRawCanLine(line)
+            }
             if (lines.isEmpty()) onTerminalLine("  (no data)")
+        }
+    }
+
+    /** Safe UDS / OBD Diagnostic Service Request with live reply callback */
+    fun sendUdsDiagnosticRequest(command: String, onReply: (String) -> Unit) {
+        val cmd = command.trim().uppercase()
+        val tr = transport
+        if (tr == null || !tr.isConnected) {
+            val msg = "آداپتور متصل نیست — ابتدا YMOBD B02-V را وصل کنید"
+            onTerminalLine("$cmd -> $msg")
+            onReply(msg)
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            terminalBusy = true
+            val resp = runCatching { tr.sendCommand(cmd, 1200L) }.getOrElse { "ERR: ${it.message}" }
+            terminalBusy = false
+            val clean = resp.replace('\r', ' ').replace('\n', ' ').trim().ifBlank { "NO DATA" }
+            onTerminalLine("UDS [$cmd] -> $clean")
+            onReply(clean)
         }
     }
 

@@ -12,7 +12,9 @@ enum class DashAppId(val id: String, val labelEn: String, val labelFa: String, v
     TPMS("tpms", "TPMS & Health", "لاستیک و سلامت"),
     TRIP("trip", "Trip & Fuel", "سفر و سوخت"),
     ENERGY("energy", "Energy & OBD", "انرژی و دیاگ"),
-    DIAG("diag", "Car Diag Pro", "دیاگ تخصصی", inDock = false),
+    DIAG("diag", "Persian Diag Pro", "دیاگ تخصصی فارسی", inDock = false),
+    CARPLAY("carplay", "CarPlay Hub", "اپل کارپلی بی‌سیم", inDock = false),
+    SPORT("sport", "Sport & Tune", "اسپرت و تیونینگ", inDock = false),
     DSP("dsp", "Audio DSP EQ", "اکولایزر DSP"),
     HUD("hud", "Night HUD", "هداپ شیشه (HUD)"),
     TRACK("track", "Track 0-100", "تست شتاب"),
@@ -242,8 +244,200 @@ data class CarDiagState(
     val coolantAlertC: Int = 101,
     val customDisplacementL: Float = 1.587f,
     val volumetricEfficiencyPct: Int = 82,
-    val speedCorrectionPct: Int = 0
+    val speedCorrectionPct: Int = 0,
+    val editModeUnlocked: Boolean = false,
+    val fastPollEnabled: Boolean = false,
+    val lastUdsResponse: String = ""
 )
+
+enum class BodyCanProfile(val id: String, val labelFa: String, val labelEn: String) {
+    PSA_CAN2004_206("psa_can2004", "پژو ۲۰۶ / ۲۰۷ شبکه PSA CAN2004 (BSI)", "PSA CAN2004 (206/207 BSI)"),
+    ECOMUX_CROUSE_206("ecomux_crouse", "پژو ۲۰۶ ایرانیزه اکوماکس کروز (BCM)", "206 EcoMux Crouse (BCM)"),
+    ECOMUX_SP_206("ecomux_sp", "پژو ۲۰۶ ایرانیزه سازه‌پویش (SP-MUX)", "206 Sazeh Pouyesh (CBM)"),
+    HEADUNIT_CANBUS("headunit_box", "کنباس باکس مانیتور (Raise / Hiworld)", "Head Unit Canbus Box");
+
+    companion object {
+        fun fromId(id: String): BodyCanProfile = entries.firstOrNull { it.id == id } ?: ECOMUX_CROUSE_206
+    }
+}
+
+@Immutable
+data class LearnedCanRule(
+    val signalKey: String, // e.g. "DOOR_FL", "DOOR_FR", "TRUNK", "OUTSIDE_TEMP", "AC_ON", "SWC_VOL_UP"
+    val labelFa: String,
+    val canIdHex: String,
+    val byteIndex: Int,
+    val bitMask: Int
+)
+
+@Immutable
+data class VehicleBodyState(
+    val profile: BodyCanProfile = BodyCanProfile.ECOMUX_CROUSE_206,
+    val sourceLabel: String = "آماده دریافت (CAN + Canbus Box)",
+    val frontLeftDoorOpen: Boolean = false,
+    val frontRightDoorOpen: Boolean = false,
+    val rearLeftDoorOpen: Boolean = false,
+    val rearRightDoorOpen: Boolean = false,
+    val trunkOpen: Boolean = false,
+    val hoodOpen: Boolean = false,
+    val outsideTempC: Float = 22.0f,
+    val acCompressorOn: Boolean = true,
+    val acAutoMode: Boolean = false,
+    val acBlowerLevel: Int = 2,
+    val handbrakeEngaged: Boolean = true,
+    val seatbeltUnfastened: Boolean = false,
+    val headlightsOn: Boolean = false,
+    val highBeamOn: Boolean = false,
+    val leftTurnOn: Boolean = false,
+    val rightTurnOn: Boolean = false,
+    val reverseActive: Boolean = false,
+    val lastSwcCommand: String = "--",
+    val lastDecodedFrame: String = "--",
+    val decodedFramesCount: Int = 0,
+    val learningActive: Boolean = false,
+    val learningHint: String = "",
+    val learnedRules: List<LearnedCanRule> = emptyList(),
+    val doorPopupVisible: Boolean = false
+) {
+    val anyDoorOpen: Boolean
+        get() = frontLeftDoorOpen || frontRightDoorOpen || rearLeftDoorOpen || rearRightDoorOpen || trunkOpen || hoodOpen
+}
+
+enum class CarPlayMode(val id: String, val labelFa: String, val labelEn: String) {
+    NATIVE_CHIP("native", "مانیتور دارای چیپ (ZLINK / TLink)", "Native MFi Chip (ZLINK / TLink)"),
+    USB_CARLINKIT("carlinkit", "بدون چیپ + دانگل Carlinkit (بومی H.264)", "No-Chip + Carlinkit USB (Native H.264)"),
+    WIRELESS_AIRCAST("aircast", "بی‌سیم بدون چیپ و بدون دانگل (AirCast)", "Zero-Chip Wireless AirCast + CarPlay UI")
+}
+
+@Immutable
+data class CarPlayHubState(
+    val mode: CarPlayMode = CarPlayMode.WIRELESS_AIRCAST,
+    val nativeAppName: String? = null,
+    val nativeAppPackage: String? = null,
+    val carlinkitConnected: Boolean = false,
+    val carlinkitDeviceInfo: String = "دانگل متصل نیست (VID 0x1314)",
+    val carlinkitStreaming: Boolean = false,
+    val airCastRunning: Boolean = false,
+    val airCastUrl: String = "http://192.168.43.1:8765",
+    val airCastPort: Int = 8765,
+    val airCastMdnsActive: Boolean = false,
+    val airCastConnectedClient: String? = null,
+    val showCarPlaySidebar: Boolean = true,
+    val wirelessAutoConnect: Boolean = true,
+    val siriListening: Boolean = false,
+    val logs: List<String> = listOf(
+        "CarPlay Hub v2.0 آماده — پشتیبانی همزمان از مانیتورهای با چیپ MFi، دانگل Carlinkit و حالت بی‌سیم AirCast"
+    )
+)
+
+enum class SportDriveMode(
+    val id: String,
+    val labelEn: String,
+    val labelFa: String,
+    val subtitleFa: String,
+    val defaultShiftRpm: Int,
+    val accentHex: Long
+) {
+    ECO("eco", "ECO", "اکو (اقتصادی)", "کمترین مصرف سوخت و تعویض دنده نرم", 2600, 0xFF7BC96A),
+    STREET("street", "STREET", "شهری استاندارد", "تعادل کامل قدرت، مصرف و سلامت موتور", 4800, 0xFF48E6FE),
+    SPORT("sport", "SPORT", "اسپرت", "واکنش سریع OBD، شیفت‌لایت و داینوی زنده", 5900, 0xFFFF9800),
+    SPORT_PLUS_TUNED("sport_plus", "SPORT+ TUNED", "اسپرت پلاس (تیون)", "مخصوص خودروهای ریمپ و تیون‌شده · جدول AFR/ناک و ردلاین بالا", 6800, 0xFFFF3B5C);
+
+    companion object {
+        fun fromId(id: String): SportDriveMode = entries.firstOrNull { it.id == id } ?: SPORT
+    }
+}
+
+@Immutable
+data class DynoPoint(
+    val rpm: Int,
+    val whp: Float,
+    val torqueNm: Float
+)
+
+@Immutable
+data class TuningMapCell(
+    val rpmBandIdx: Int, // 0..5 (1500, 2500, 3500, 4500, 5500, 6500+)
+    val mapBandIdx: Int, // 0..4 (30, 50, 70, 85, 100+ kPa)
+    val avgFuelTrimPct: Float = 0f,
+    val avgTimingDeg: Float = 0f,
+    val samples: Int = 0
+)
+
+@Immutable
+data class SportTuneState(
+    val driveMode: SportDriveMode = SportDriveMode.SPORT,
+    val vehicleMassKg: Int = 1125, // Peugeot 206 TU5 + driver
+    val dragCoeffCd: Float = 0.33f,
+    val frontalAreaM2: Float = 2.01f,
+    val drivetrainLossPct: Int = 14,
+    val redlineRpm: Int = 6500,
+    val shiftLightRpm: Int = 5900,
+    val octaneRon: Int = 95,
+    val finalDriveRatio: Float = 4.063f,
+    val liveWhp: Float = 0f,
+    val liveBhp: Float = 0f,
+    val liveTorqueNm: Float = 0f,
+    val peakWhp: Float = 94.2f,
+    val peakBhp: Float = 109.5f,
+    val peakTorqueNm: Float = 142.0f,
+    val peakHpRpm: Int = 5800,
+    val saeCorrectionFactor: Float = 1.01f,
+    val estimatedAfr: Float = 14.6f,
+    val lambdaValue: Float = 0.99f,
+    val liveVePct: Float = 82.0f,
+    val knockRetardRiskPct: Int = 0,
+    val ecoScore: Int = 86,
+    val longitudinalG: Float = 0f,
+    val lateralG: Float = 0f,
+    val peakAccelG: Float = 0.42f,
+    val peakBrakeG: Float = 0.78f,
+    val peakLateralG: Float = 0.56f,
+    val sixtyToHundredSec: Float? = null,
+    val hundredToTwoHundredSec: Float? = null,
+    val eighthMileSec: Float? = null,
+    val brake100To0Meters: Float? = null,
+    val dynoCurve: List<DynoPoint> = defaultPeugeot206DynoBaseline(),
+    val tuningMap: List<TuningMapCell> = defaultTuningMapCells(),
+    val csvLoggingActive: Boolean = false,
+    val csvSamplesLogged: Int = 0,
+    val lastCsvPath: String = ""
+)
+
+fun defaultPeugeot206DynoBaseline(): List<DynoPoint> = listOf(
+    DynoPoint(1500, 18f, 108f),
+    DynoPoint(2500, 36f, 126f),
+    DynoPoint(3500, 56f, 138f),
+    DynoPoint(4200, 72f, 142f),
+    DynoPoint(5000, 86f, 136f),
+    DynoPoint(5800, 94.2f, 124f),
+    DynoPoint(6400, 89f, 106f)
+)
+
+fun defaultTuningMapCells(): List<TuningMapCell> {
+    val cells = mutableListOf<TuningMapCell>()
+    val baselineTrims = arrayOf(
+        floatArrayOf(-0.8f, 0.4f, 1.2f, 1.8f, 2.5f, 3.1f),
+        floatArrayOf(-0.4f, 0.9f, 1.6f, 2.2f, 3.4f, 4.2f),
+        floatArrayOf(0.6f, 1.4f, 2.1f, 3.2f, 5.4f, 6.2f),
+        floatArrayOf(1.2f, 2.4f, 3.8f, 5.8f, 7.6f, 8.4f),
+        floatArrayOf(2.0f, 3.5f, 5.2f, 7.4f, 10.6f, 11.4f)
+    )
+    for (r in 0..5) {
+        for (m in 0..4) {
+            cells.add(
+                TuningMapCell(
+                    rpmBandIdx = r,
+                    mapBandIdx = m,
+                    avgFuelTrimPct = baselineTrims[m][r],
+                    avgTimingDeg = (12f + r * 3.8f - m * 2.4f).coerceIn(4f, 36f),
+                    samples = 1
+                )
+            )
+        }
+    }
+    return cells
+}
 
 @Immutable
 data class AudioDspState(
@@ -666,6 +860,9 @@ data class DashUiState(
     val gps: GpsState = GpsState(),
     val obd: VehicleObdState = VehicleObdState(),
     val diag: CarDiagState = CarDiagState(),
+    val body: VehicleBodyState = VehicleBodyState(),
+    val carPlay: CarPlayHubState = CarPlayHubState(),
+    val sport: SportTuneState = SportTuneState(),
     val obdTerminalLines: List<String> = listOf(
         "Arsin Car Diag Pro Ready · Supports YMOBD B02-V (BLE 5.1) & Classic ELM327 SPP",
         "Tip: For YMOBD B02-V, do NOT pair in Android Settings — tap 'Scan BLE / BT' right here!"

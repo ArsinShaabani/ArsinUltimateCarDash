@@ -10,9 +10,14 @@ import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.core.RingEngine
 import ir.arsin.ultimatecardash.core.SpeedometerStyle
+import ir.arsin.ultimatecardash.core.VehicleBodyState
 import ir.arsin.ultimatecardash.core.VoiceIntent
+import ir.arsin.ultimatecardash.core.defaultTuningMapCells
 import ir.arsin.ultimatecardash.hardware.CanObdCodec
+import ir.arsin.ultimatecardash.hardware.CarlinkitProtocolCodec
 import ir.arsin.ultimatecardash.hardware.GodwitDialProtocol
+import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
+import ir.arsin.ultimatecardash.hardware.SportTuningPhysics
 import ir.arsin.ultimatecardash.system.HeadUnitSafetyWhitelist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,8 +119,8 @@ class CoreAndHardwareTests {
         assertEquals(DashAccentPreset.CYAN, DashAccentPreset.fromId("cyan"))
         assertEquals(OnScreenKnobsMode.ALWAYS_VISIBLE, OnScreenKnobsMode.fromId("always"))
         assertEquals(SpeedometerStyle.DUAL_SPORT, SpeedometerStyle.fromId("sport"))
-        // 26 total automotive apps including Cockpit Home, Car Diag Pro, TPMS, Trip, Audio DSP EQ, and Night HUD
-        assertEquals(26, DashAppId.entries.size)
+        // 28 total automotive apps including Cockpit Home, Persian Diag Pro, CarPlay Hub, Sport & Tune, TPMS, Trip, DSP EQ, Night HUD
+        assertEquals(28, DashAppId.entries.size)
         // 12 built-in vehicle profiles including 7 Peugeot 206 variants (TU5/TU3 Crouse, SP, ME17, ME7.4.4, J34P)
         assertEquals(12, ObdVehicleProfile.entries.size)
         assertEquals(7, ObdVehicleProfile.entries.count { it.brand == "Peugeot 206" })
@@ -164,5 +169,85 @@ class CoreAndHardwareTests {
         assertTrue(ObdVehicleProfile.PEUGEOT_206_TU5_CROUSE.initCommands.contains("ATSP6"))
         assertTrue(ObdVehicleProfile.PEUGEOT_206_TU5_ME744.initCommands.contains("ATSP5"))
         assertTrue(ObdVehicleProfile.PEUGEOT_206_TU3_J34P.initCommands.contains("ATSP4"))
+    }
+
+    @Test
+    fun peugeot206BodyCanDecoderHandlesDoorsTempClimateSwcAndAutoLearner() {
+        val base = VehicleBodyState()
+        // 0x220: Front-Left door (0x80) + Trunk (0x08) open
+        val parsedDoor = Peugeot206BodyCanDecoder.parseRawCanLine("220 88 00 00 00")
+        assertNotNull(parsedDoor)
+        val doorRes = Peugeot206BodyCanDecoder.decodeFrame(parsedDoor!!.first, parsedDoor.second, base)
+        assertTrue(doorRes.matched)
+        assertTrue(doorRes.state.frontLeftDoorOpen)
+        assertTrue(doorRes.state.trunkOpen)
+        assertFalse(doorRes.state.frontRightDoorOpen)
+
+        // 0x0F6: Outside temp byte[5] = 0x88 (136 -> 136/2 - 40 = 28.0 C), Reverse bit 7 in byte[7]
+        val tempRes = Peugeot206BodyCanDecoder.decodeFrame(0x0F6, intArrayOf(0x8E, 0x7F, 0, 0, 0, 0x88, 0, 0x80), doorRes.state)
+        assertEquals(28.0f, tempRes.state.outsideTempC, 0.1f)
+        assertTrue(tempRes.state.reverseActive)
+
+        // 0x21F: Steering Wheel Stalk Vol+ (0x08)
+        val swcRes = Peugeot206BodyCanDecoder.decodeFrame(0x21F, intArrayOf(0x08, 0x00, 0x00), tempRes.state)
+        assertEquals(Peugeot206BodyCanDecoder.SwcAction.VOL_UP, swcRes.swcAction)
+
+        // 0x1D0: Automatic A/C + Blower 4
+        val acRes = Peugeot206BodyCanDecoder.decodeFrame(0x1D0, intArrayOf(0x24, 0x00, 0x04), swcRes.state)
+        assertTrue(acRes.state.acCompressorOn)
+        assertTrue(acRes.state.acAutoMode)
+        assertEquals(4, acRes.state.acBlowerLevel)
+
+        // Live Byte-Diff EcoMux Auto-Learner
+        val learned = Peugeot206BodyCanDecoder.detectChangedBit(
+            baseline = mapOf(0x312 to intArrayOf(0x00, 0x10)),
+            afterAction = mapOf(0x312 to intArrayOf(0x04, 0x10)),
+            signalKey = "DOOR_FL",
+            labelFa = "درب راننده"
+        )
+        assertNotNull(learned)
+        assertEquals("312", learned!!.canIdHex)
+        assertEquals(0, learned.byteIndex)
+        assertEquals(0x04, learned.bitMask)
+    }
+
+    @Test
+    fun carlinkitProtocolCodecBuildsAndParsesExact16ByteHeaders() {
+        val openPkt = CarlinkitProtocolCodec.buildOpenPacket(1280, 720, 60)
+        assertEquals(44, openPkt.size)
+        val hdr = CarlinkitProtocolCodec.parseHeader(openPkt)
+        assertNotNull(hdr)
+        assertEquals(CarlinkitProtocolCodec.MSG_OPEN, hdr!!.msgType)
+        assertEquals(28, hdr.payloadSize)
+
+        val touch = CarlinkitProtocolCodec.buildTouchPacket(14, 0.5f, 0.25f)
+        assertEquals(32, touch.size)
+        val tHdr = CarlinkitProtocolCodec.parseHeader(touch)
+        assertEquals(CarlinkitProtocolCodec.MSG_TOUCH, tHdr?.msgType)
+    }
+
+    @Test
+    fun sportTuningPhysicsComputesVirtualDynoAfrKnockAndHeatmap() {
+        val sae = SportTuningPhysics.computeSaeJ1349Factor(iatC = 30, baroKpa = 100.5f)
+        assertTrue(sae in 0.95f..1.08f)
+
+        // Peugeot 206 TU5 accelerating @ 80 km/h with 3.2 m/s^2 at 4800 RPM
+        val (whp, bhp, tq) = SportTuningPhysics.computeVirtualDyno(
+            speedKmh = 80f, accelMps2 = 3.2f, pitchDeg = 0f, rpm = 4800,
+            massKg = 1125, dragCd = 0.33f, frontalAreaM2 = 2.01f, drivetrainLossPct = 14, saeFactor = sae
+        )
+        assertTrue(whp in 80f..145f)
+        assertTrue(bhp > whp)
+        assertTrue(tq in 115f..240f)
+
+        val (afr, lambda) = SportTuningPhysics.estimateAfrAndLambda(2.0f, 1.0f, throttlePct = 90, mapKpa = 95)
+        assertTrue(afr in 12.2f..13.8f)
+        assertTrue(lambda < 0.95f)
+
+        val knock = SportTuningPhysics.computeKnockRetardRisk(mapKpa = 94, rpm = 4200, timingDeg = 8f, prevTimingDeg = 14f, iatC = 54, octaneRon = 91)
+        assertTrue(knock > 50)
+
+        val updatedMap = SportTuningPhysics.updateTuningMap(defaultTuningMapCells(), rpm = 3500, mapKpa = 80, combinedTrimPct = 3.5f, timingDeg = 18f)
+        assertTrue(updatedMap.any { it.samples == 2 })
     }
 }

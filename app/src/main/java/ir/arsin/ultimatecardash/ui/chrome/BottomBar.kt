@@ -55,19 +55,32 @@ fun BottomBar(
         DashAppId.HOME,
         DashAppId.NAV,
         DashAppId.MEDIA,
-        DashAppId.CLIMATE,
-        DashAppId.PHONE
+        DashAppId.CARPLAY,
+        DashAppId.SPORT,
+        DashAppId.DIAG
     )
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(74.dp)
-            .background(p.chrome)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .background(Color(0xFF0A0D11))
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .align(Alignment.TopCenter)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
         KnobHintTile(
             knob = state.leftKnob,
             selected = state.knobPanelSide == 0,
@@ -86,18 +99,24 @@ fun BottomBar(
                 val bg by animateColorAsState(if (active) p.accSoft else Color.Transparent, label = "dockBg")
                 Box(
                     modifier = Modifier
-                        .size(width = 64.dp, height = 54.dp)
+                        .size(width = 58.dp, height = 54.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(bg)
                         .clickable { onOpenApp(app) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = appIconFor(app),
-                        contentDescription = app.labelEn,
-                        tint = if (active) p.acc else p.tx,
-                        modifier = Modifier.size(27.dp)
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(
+                            imageVector = appIconFor(app),
+                            contentDescription = app.labelEn,
+                            tint = if (active) p.acc else p.tx2,
+                            modifier = Modifier.size(25.dp)
+                        )
+                        if (active) {
+                            Spacer(Modifier.height(3.dp))
+                            Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(p.acc))
+                        }
+                    }
                 }
             }
 
@@ -105,7 +124,7 @@ fun BottomBar(
             val lBg by animateColorAsState(if (launcherActive) p.accSoft else Color.Transparent, label = "launchBg")
             Box(
                 modifier = Modifier
-                    .size(width = 64.dp, height = 54.dp)
+                    .size(width = 58.dp, height = 54.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(lBg)
                     .clickable { onToggleLauncher() },
@@ -114,8 +133,8 @@ fun BottomBar(
                 Icon(
                     imageVector = Icons.Rounded.Apps,
                     contentDescription = "Launcher",
-                    tint = if (launcherActive) p.acc else p.tx,
-                    modifier = Modifier.size(28.dp)
+                    tint = if (launcherActive) p.acc else p.tx2,
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }
@@ -127,6 +146,7 @@ fun BottomBar(
             onClick = { onToggleKnobPanel(1) },
             modifier = Modifier.weight(1f)
         )
+        }
     }
 }
 

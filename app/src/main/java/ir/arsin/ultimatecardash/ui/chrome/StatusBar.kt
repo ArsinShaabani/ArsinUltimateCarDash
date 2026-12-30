@@ -78,9 +78,21 @@ fun StatusBar(
         modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
-            .background(p.chrome)
-            .padding(horizontal = 16.dp)
+            .background(Color(0xFF0A0D11))
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .align(Alignment.BottomCenter)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .padding(horizontal = 16.dp)
+        ) {
         // Left cluster: Screen-off toggle + Clock + Gear badge
         Row(
             modifier = Modifier.align(Alignment.CenterStart),
@@ -260,6 +272,7 @@ fun StatusBar(
                     modifier = Modifier.size(17.dp)
                 )
             }
+        }
         }
     }
 }

@@ -4,102 +4,86 @@
 
 # ArsinUltimateCarDash
 
-داشبورد، لانچر اختصاصی و سیستم مولتی‌مدیای فوق‌سبک و متن‌باز برای **مانیتورهای افترمارکت اندرویدی خودرو (Android 8.0+ / API 26+)** — پورت‌شده و توسعه‌یافته با الهام از طراحی [TrailCurrent Godwit](https://github.com/trailcurrentoss/TrailCurrentGodwit) با **دو ولوم چرخان هپتیک مستقیم روی صفحه نمایش**، ۲۶ اپلیکیشن خودرویی، **دیاگ تخصصی خودرو (`Car Diag Pro`) با پشتیبانی مستقیم از `YMOBD B02-V` و تمام تیپ‌های پژو ۲۰۶ ایرانیزه (TU5/TU3)**، **اکولایزر ۵ بانده DSP**، **حالت HUD شب روی شیشه جلو**، ماژول‌های سخت‌افزاری اختیاری و **قفل کیوسک + سبک‌سازی ایمن اندروید**.
+داشبورد، لانچر اختصاصی، دیاگ تخصصی فارسی، سیستم اسپرت/تیونینگ و مرکز اپل کارپلی بی‌سیم فوق‌سبک و متن‌باز برای **مانیتورهای افترمارکت اندرویدی خودرو (Android 8.0+ / API 26+)** — با طراحی لوکس OLED نئون، **دو ولوم چرخان متالیک هپتیک روی صفحه**، **۲۸ اپلیکیشن خودرویی**، **دیکودر زنده بدنه پژو ۲۰۶ (درب‌ها، دمای بیرون، کولر و کلید فرمان)** و **قفل کیوسک + سبک‌سازی ایمن اندروید**.
 
 <p align="center">
   <a href="https://github.com/ArsinShaabani/ArsinUltimateCarDash/actions"><img src="https://img.shields.io/github/actions/workflow/status/ArsinShaabani/ArsinUltimateCarDash/android-ci.yml?label=Android%20CI&style=flat-square" alt="Android CI" /></a>
-  <img src="https://img.shields.io/badge/Version-v1.3.0%20Car%20Diag%20Pro-7BC96A?style=flat-square" alt="v1.3.0" />
+  <img src="https://img.shields.io/badge/Version-v2.0.0%20Ultimate%20Edition-7BC96A?style=flat-square" alt="v2.0.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-48E6FE?style=flat-square" alt="Android 8.0+" />
-  <img src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a-FFC107?style=flat-square" alt="ABI" />
+  <img src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a%20%7C%20x86__64-FFC107?style=flat-square" alt="ABI" />
   <img src="https://img.shields.io/badge/License-MIT-FFFFFF?style=flat-square" alt="MIT License" />
 </p>
 
 ---
 
-## پیش‌نمایش رابط کاربری (UI Previews)
+## تصاویر واقعی اجرای زنده برنامه (Live Android 1280×720 Screenshots)
 
 <p align="center">
-  <img src="docs/images/preview_cockpit_home.jpg" alt="داشبورد اصلی Home Cockpit با دو ولوم چرخان هپتیک روی صفحه" width="94%" />
+  <img src="docs/images/real_home_cockpit.png" alt="تصویر واقعی داشبورد اصلی Home Cockpit با ولوم‌های شیاردار متالیک و مینی‌نقشه زنده" width="96%" />
 </p>
 
-| مسیریابی MapLibre و ولوم لمسی/USB | فشار باد لاستیک (TPMS)، دیاگ DTC و یادآور سرویس |
+| دیاگ تخصصی کاملاً فارسی (`YMOBD B02-V` + ۷ مدل ۲۰۶) | پارامترهای زنده دسته‌بندی‌شده (۴ دسته تخصصی) |
 | :---: | :---: |
-| ![مسیریابی MapLibre](docs/images/preview_navigation.jpg) | ![TPMS و دیاگ موتور](docs/images/preview_tpms_health.jpg) |
+| ![دیاگ تخصصی فارسی و انتخابگر ۲۰۶](docs/images/real_diag_bt_cars.png) | ![پارامترهای دسته‌بندی‌شده ECU](docs/images/real_diag_params.png) |
 
-| دیاگ تخصصی Car Diag Pro (پشتیبانی YMOBD B02-V و انواع ۲۰۶) | اکولایزر دیجیتال ۵ بانده DSP + تقویت بیس و صدای ۳بعدی |
+| دیکودر زنده بدنه ۲۰۶ (درب‌ها، صندوق، دمای بیرون، کولر، کلید فرمان) | پنجره تأیید دو مرحله‌ای ایمن برای ورود به حالت ویرایش |
 | :---: | :---: |
-| ![دیاگ تخصصی Car Diag Pro](docs/images/preview_car_diag_pro.jpg) | ![اکولایزر DSP خودرو](docs/images/preview_dsp_eq.jpg) |
+| ![دیکودر بدنه و درب‌های پژو ۲۰۶](docs/images/real_diag_body206_open.png) | ![تأیید دو مرحله‌ای حالت ویرایش دیاگ](docs/images/real_diag_edit_confirm.png) |
 
-| دیاگ OBD-II، شیب‌سنج آفرود و تست شتاب 0–100 | حالت قفل کیوسک و بهینه‌ساز ایمن اندروید |
+| مرکز اپل کارپلی بی‌سیم (`با چیپ` + `Carlinkit H.264` + `بدون چیپ AirCast`) | داینوی مجازی (`WHP / BHP / Nm`) در حالت `SPORT+ TUNED` |
 | :---: | :---: |
-| ![دیاگ و تست شتاب](docs/images/preview_telemetry.jpg) | ![قفل کیوسک و سبک‌سازی](docs/images/preview_kiosk_optimizer.jpg) |
+| ![اپل کارپلی بی‌سیم CarPlay Hub](docs/images/real_carplay_hub.png) | ![داینوی مجازی Sport+ Tuned](docs/images/real_sport_dyno.png) |
+
+| نقشه حرارتی تیونینگ WinOLS (`RPM × MAP`) + دیتالاگر CSV | اکولایزر ۵ بانده DSP و قفل کیوسک + سبک‌سازی ایمن اندروید |
+| :---: | :---: |
+| ![نقشه حرارتی تیونینگ ECU](docs/images/real_sport_heatmap.png) | ![اکولایزر ۵ بانده DSP](docs/images/preview_dsp_eq.jpg) |
 
 ---
 
-## ویژگی‌های کلیدی (`v1.3.0 Car Diag Pro`)
+## ویژگی‌های کلیدی (`v2.0.0 Ultimate Edition`)
 
-- **دیاگ تخصصی خودرو `Car Diag Pro` + پشتیبانی بومی از `YMOBD B02-V` (بلوتوث BLE 5.1 و Classic SPP):**
-  - اسکن و اتصال مستقیم به دانگل‌های **BLE (`YMOBD B02-V`، `YMIOT`، `Vgate BLE`)** بدون نیاز به Pair در تنظیمات اندروید + پشتیبانی هم‌زمان از دانگل‌های **Classic SPP (`ELM327 v1.5 PIC18F25K80`)**.
-  - **انتخابگر ۱۲ مدل خودرو و تمام نسخه‌های پژو ۲۰۶** (۷ تیپ و ایسیوی مختلف ۲۰۶: TU5 کروز، TU5 سازه‌پویش، ME17/7.4.9، ME7.4.4/5، TU3 اکوماکس CAN، TU3 بوش KWP، والئو J34P/S2000 + ۲۰۷i، پارس/سمند/دنا، سایپا و عمومی) + دکمه **تست خودکار پروتکل (`Auto-Probe 206`)**.
-  - **خطایابی کامل تمام بانک‌ها (`Mode 01/02/03/07/0A/09`) و پاک‌سازی (`Mode 04`):** خواندن خطاهای قطعی، موقت (Pending) و دائمی (Permanent) با دیکشنری دوزبانه ۵۵+ خطای رایج پژو/ایران‌خودرو، نمایش وضعیت چراغ چک (MIL) و مانیتورهای آلایندگی، Freeze Frame، شماره شاسی (VIN)، ریست آداپتیشن سوخت و راهنمای تعریف دریچه گاز ۲۰۶ + کالیبراسیون دمای هشدار آب، حجم موتور، VE% و خطای کیلومتر.
-- **همه چیز مستقیماً روی صفحه با ولوم‌های چرخان هپتیک (`On-Screen Rotary Dials`):** دو ولوم چرخان متالیک-مشکی با **رینگ ۵ عددی LED** روی صفحه قابل چرخاندن با انگشت و بازخورد لرزشی **Haptic Tick** (در ۳ حالت: *ثابت در داشبورد اصلی*، *شناور در همه صفحات*، یا *فقط با لمس نوار پایین*).
-- **داشبورد مرکزی `Home Cockpit` + ۶ تم رنگی نئون + ۳ سبک کیلومترشمار:** نام دلخواه خودرو، کلاستر دوکمانی (`Modern Halo Arc` / `Dual Sport Tach` / `Minimal Digital`) و ۶ پالت رنگی زنده (**Emerald، Cyber Cyan، AMG Amber، Track Crimson، Polestar Ice، Hyper Violet**).
-- **اکولایزر ۵ بانده داخلی (`Audio DSP EQ`) + حالت هداپ شب روی شیشه (`Windshield Night HUD`):**
-  - اکولایزر بومی اندروید (`60Hz–14kHz`)، تقویت بیس، صدای فراگیر ۳بعدی و ۶ پریست صوتی + پل به اکولایزر MCU مانیتور.
-  - حالت **HUD آینه‌ای شب** با پس‌زمینه OLED مشکی مطلق و چرخش افقی آینه‌ای برای انعکاس سرعت، نوار RPM، دنده، مصرف سوخت و جهت بعدی روی شیشه جلو.
-- **مجموعه کامل ۲۶ اپلیکیشن خودرویی فوق‌سبک (مناسب رم 2GB تا 8GB):**
-  - **مسیریابی و سفر:** نقشه برداری **MapLibre** (آفلاین PMTiles/MBTiles و آنلاین OpenFreeMap)، جستجو (Photon / Nominatim)، مسیریابی OSRM، **کامپیوتر سفر (`Trip A/B` و مصرف سوخت)** و ضبط‌کننده ایمن **GPX Trails**.
-  - **دیاگ پیشرفته ۱۲ سنسوره OBD-II (آماده برای پژو ۲۰۶ ایرانیزه) + ترمینال زنده CAN Sniffer:** خواندن زنده RPM، سرعت، دمای آب، **فشار منیفولد MAP (`010B`)**، دمای هوا **IAT (`010F`)**، زاویه دریچه گاز **TPS**، بار موتور، آوانس جرقه، **STFT/LTFT**، ولتاژ سنسور اکسیژن **O2**، ولتاژ باتری، **محاسبه واقعی مصرف سوخت `L/100km` موتورهای TU3/TU5 (روش Speed-Density)**، خواندن و پاک‌کردن واقعی خطاهای **DTC (Mode 03/04)** و ترمینال تعاملی `ATMA`!
-  - **سلامت، آفرود و مالتی‌مدیا:** **TPMS چهار چرخ**، یادآور سرویس‌های دوره‌ای، شیب‌سنج **Pitch/Roll**، تست شتاب **0–100 / 1/4 مایل**، پخش‌کننده سخت‌افزاری موزیک و ویدیو (**Media3 ExoPlayer**)، **دوربین‌ها + دش‌کم حلقه‌ای**، رادیو FM، رادار **ADS-B / AIS**، تهویه دو منطقه‌ای، چراغ‌های کمکی، چرخ رنگ **RGB کابین**، تلفن و **کشوی کامل اپ‌های اندروید**.
-- **قوانین هوشمند رانندگی (`Smart Car Rules`):** تم شب/روز خودکار بر اساس ساعت، صدای حساس به سرعت (**SCV/GALA**)، هشدار سقف سرعت، هشدار دمای آب بالا (>103°C)، محافظ افت ولتاژ باتری (<11.8V) و قفل ایمنی ویدیو حین حرکت.
+- **۱. دیاگ تخصصی کاملاً فارسی (RTL) با دو حالت ایمن / ویرایش (`Persian Diag Pro`):**
+  - **پشتیبانی بومی از `YMOBD B02-V` (BLE 5.1 GATT)** بدون نیاز به Pair در تنظیمات اندروید + پشتیبانی هم‌زمان از **ELM327 Classic SPP**.
+  - **انتخابگر ۱۲ مدل خودرو و تمام ۷ نسخه پژو ۲۰۶** (TU5 کروز، TU5 سازه‌پویش، ME17/7.4.9، ME7.4.4/5، TU3 اکوماکس CAN، TU3 بوش KWP، والئو J34P/S2000 + ۲۰۷i، پارس/سمند/دنا و سایپا) + دکمه **تست خودکار پروتکل (`Auto-Probe 206`)**.
+  - **دسته‌بندی کامل پارامترهای زنده:** ۱) موتور و احتراق، ۲) سوخت و هوا (Speed-Density)، ۳) خنک‌کاری و برق، ۴) بدنه و مالتی‌پلکس.
+  - **دو حالت ایمنی واقعی:** پیش‌فرض **«حالت نمایش ایمن (فقط خواندنی)»**؛ ورود به **«حالت ویرایش و تنظیمات»** فقط پس از **پنجره تأیید دو مرحله‌ای** و در توقف کامل خودرو (قفل خودکار بالای `3 km/h`!) برای پاک‌سازی خطاها (`Mode 04`)، ریست آداپتیشن سوخت، راهنمای تعریف دریچه گاز ۲۰۶، فرمان‌های استاندارد UDS و کالیبراسیون دمای آب/حجم موتور/VE%/کیلومتر.
+  - **خطایابی تمام بانک‌ها (`Mode 01/02/03/07/0A/09`):** خطاهای قطعی، موقت، دائمی، Freeze Frame، مانیتور آلایندگی و شماره شاسی VIN با دیکشنری دوزبانه ۵۵+ خطای رایج پژو و ایران‌خودرو.
 
----
+- **۲. دیکودر زنده بدنه خودرو (درب‌ها، دمای بیرون، کولر و کلیدهای پشت فرمان):**
+  - **دیکود دوگانه (`Peugeot206BodyCanDecoder` + پل کنباس باکس مانیتور):** خواندن هم‌زمان فریم‌های مستند PSA CAN2004 (`0x220` درب‌ها و صندوق، `0x0F6` دمای آینه و دنده عقب، `0x21F` دسته کنترل فرمان زیر فرمان، `0x1D0` کولر اتوماتیک و فن، `0x128` ترمز دستی/کمربند/چراغ‌ها) + Broadcastهای کنباس باکس مانیتورهای چینی (`Raise / Hiworld / FYT / TS10`).
+  - **یادگیری زنده CAN اکوماکس (`Live Byte-Diff Auto-Learner`)** برای شکار و ذخیره فریم‌های اختصاصی BCM کروز / CBM سازه‌پویش + **پاپ‌آپ گرافیکی لحظه‌ای بازشدن درب‌ها** با سیلوت اختصاصی پژو ۲۰۶ در تمام صفحات!
 
-## راهنمای اختصاصی اتصال OBD-II و شبکه CAN پژو ۲۰۶ ایرانیزه
+- **۳. مرکز اپل کارپلی بی‌سیم (`Wireless CarPlay Hub`) — هم برای مانیتورهای با چیپ و هم بدون چیپ:**
+  - **حالت ۱ — مانیتور دارای چیپ MFi:** تشخیص و اجرای یک‌لمسی `ZLINK5` / `TLink5` / `CarLink 2.0` / `SpeedPlay` / `CarLetter`.
+  - **حالت ۲ — مانیتور بدون چیپ + دانگل Carlinkit (`CPC200-CCPA`):** **درایور بومی USB باینری (`0x55AA55AA`) + دیکودر سخت‌افزاری `MediaCodec H.264` + ارسال لمس مستقیم** بدون نیاز به نصب اپ AutoKit!
+  - **حالت ۳ — کاملاً بی‌سیم بدون چیپ و بدون دانگل (`Arsin AirCast`):** سرور محلی Wi-Fi + `NSD/mDNS` + **نوار کناری شیشه‌ای دقیقاً به سبک Apple CarPlay** (ساعت، 5G، نقشه، موزیک، تلفن، دیاگ و دکمه Siri/Home).
 
-اگر خودروی شما **پژو ۲۰۶ ایرانیزه (اکوماکس کروز یا سازه‌پویش — موتور TU3 یا TU5)** است، مستندات فنی کامل شامل نقشه پین‌های سوکت ۱۶ پین، انتخاب دانگل **ELM327 v1.5 اصلی (`PIC18F25K80`)**، جدول ECUها (EasyU، SSAT، کروز، MAW، ME7.4.4/5/9، ME17)، رشته‌های AT Init، فرمول Speed-Density مصرف سوخت و روش اسنیف شبکه بدنه CAN در فایل زیر قرار دارد:
+- **۴. اپلیکیشن تخصصی اسپرت و تیونینگ (`Sport & Tune Telemetry Pro`):**
+  - **۴ حالت رانندگی و تیونینگ:** **`ECO`** (اکو و Eco Score)، **`STREET`** (شهری)، **`SPORT`** (نمونه‌برداری سریع Fast-Poll + شیفت‌لایت)، و **`SPORT+ TUNED`** (مخصوص خودروهای ریمپ و تیون‌شده با ردلاین قابل افزایش تا `8000 RPM`!).
+  - **داینامومتر مجازی در سطح جهانی (`WHP / BHP / Torque Nm`):** محاسبه دقیق فیزیکی با در نظر گرفتن جرم، ضریب درگ `Cd`، سطح مقطع، مقاومت غلتش، شیب جاده و **ضریب اصلاح چگالی هوای SAE J1349** همراه با نمودار دوخطی نئون زنده.
+  - **آزمایشگاه تیونینگ WinOLS-Style:** **نقشه حرارتی ۳۰ سلولی `6 RPM × 5 MAP`** برای بررسی مخلوط سوخت (`STFT+LTFT`) و آوانس جرقه در هر بار و دور، نمایش زنده **AFR / Lambda**، **تشخیص ریسک ناک (`Knock Retard Risk%`)** و **ضبط فایل CSV DataLog (۱۷ کانال)** برای ارسال مستقیم به تیونر/ریمپ‌کار.
+  - **تایمرهای کامل پیست و ترمز:** `0–60`، `0–100`، `60–100 رولینگ`، `100–200`، `1/4 مایل`، **مسافت ترمز `100–0`** به متر و **رادار 2-Axis G-Force**.
 
-- **[docs/PEUGEOT_206_IRANIZE_OBD_CAN.md](docs/PEUGEOT_206_IRANIZE_OBD_CAN.md)**
-
----
-
-## ماژول‌های سخت‌افزاری اختیاری (`Settings › Add-On Modules`)
-
-تمام هسته داشبورد **به‌تنهایی روی هر مانیتور اندرویدی کار می‌کند**. هر سخت‌افزار جانبی به‌صورت پلاگین اختیاری پیاده‌سازی شده و در حالت خاموش **۰٪ CPU و ۰ MB RAM** مصرف می‌کند:
-
-| ماژول اختیاری | سخت‌افزار پشتیبانی‌شده | جایگزین آماده روی صفحه |
-|---|---|---|
-| **ولوم‌های چرخان USB** | **Waveshare Knob 1.8"** و **Elecrow CrowPanel 1.28"** (HID گادویت) | ولوم‌های لمسی هپتیک روی صفحه + دکمه‌های فرمان (SWC) |
-| **دیاگ OBD-II / CAN** | **YMOBD B02-V (BLE 5.1)**، **ELM327 v1.5 (`PIC18F25K80`)**، **Vgate vLinker** یا USB-CAN | سرعت، سفر و شتاب با GPS داخلی مانیتور |
-| **سنسور باد لاستیک TPMS** | سنسورهای ۴ چرخ **BLE TPMS** | نمایشگر وضعیت + یادآور سرویس‌های دوره‌ای |
-| **رادیو و رادار RTL-SDR** | دانگل **Nooelec NESDR / RTL2832U** | پل مستقیم به رادیو FM داخلی MCU مانیتور |
-| **دش‌کم حلقه‌ای (Dashcam)** | دوربین جلو یا USB UVC (با CameraX) | پل مستقیم به دوربین دنده عقب و ۳۶۰ فابریک |
-| **رله چراغ‌ها و RGB کابین** | کنترلرهای **TrailCurrent CAN / ESP32** (`0x6F0` / `0x310`) | کنترل کامل گرافیکی و سینک رنگ تم روی صفحه |
-| **مدل زبانی محلی (LLM)** | سرور **Ollama / llama.cpp** | دستیار صوتی دوزبانه آفلاین (فارسی / انگلیسی) |
+- **۵. ۲۸ اپلیکیشن کامل + ولوم‌های شیاردار متالیک + قفل کیوسک و سبک‌سازی ایمن اندروید:**
+  - نقشه برداری آفلاین/آنلاین **MapLibre**، اکولایزر ۵ بانده **DSP EQ**، حالت **HUD آینه‌ای شب**، **TPMS**، **GPX Trails**، شیب‌سنج آفرود، دش‌کم حلقه‌ای **CameraX**، پخش‌کننده سخت‌افزاری **Media3 ExoPlayer**، رادیو FM، رادار **ADS-B / AIS**، **قفل کیوسک (`Default Car Launcher + LockTask`)** و **سپر ایمنی MCU (`HeadUnitSafetyWhitelist`)** به همراه اسکریپت ۱-کلیکه ADB بدون روت (`tools/arsin-car-optimizer.ps1`).
 
 ---
 
-## حالت قفل اختصاصی (Kiosk Mode) و سبک‌سازی ایمن اندروید
+## مستندات تخصصی پژو ۲۰۶ ایرانیزه و `YMOBD B02-V`
 
-1. در **Settings › Car Lock & Kiosk**، برنامه را **Default Car Launcher** کرده و **Lock Android to CarDash** را فعال کنید.
-2. در **Debloat & Turbo** سرویس‌های اضافه پس‌زمینه را غیرفعال کنید؛ **سپر ایمنی MCU (`HeadUnitSafetyWhitelist`)** به‌صورت ۱۰۰٪ از پکیج‌های حیاتی مانیتورهای چینی (`com.syu.*`، `com.ts.*`، `com.forfan.*`، `com.xyauto.*`، `com.tw.*`، `com.atc.*`) محافظت می‌کند تا صدا، بلوتوث و دوربین دنده عقب سالم بمانند.
-3. **اسکریپت ۱-کلیکه PC ADB (بدون روت + بازگردانی کامل `restore`):**
-   ```powershell
-   .\tools\arsin-car-optimizer.ps1 -Mode optimize -DeviceIp 192.168.1.50 -SetDeviceOwner
-   .\tools\arsin-car-optimizer.ps1 -Mode restore  -DeviceIp 192.168.1.50
-   ```
+- **[docs/PEUGEOT_206_IRANIZE_OBD_CAN.md](docs/PEUGEOT_206_IRANIZE_OBD_CAN.md)** — نقشه پین‌ها، راهنمای اتصال `YMOBD B02-V`، لیست کامل ECUها، رشته‌های AT Init، فرمول Speed-Density و کدهای خطای رایج ۲۰۶.
 
 ---
 
 ## دانلود و نصب
 
-از صفحه [GitHub Releases](https://github.com/ArsinShaabani/ArsinUltimateCarDash/releases/latest) فایل متناسب با مانیتور خود را دریافت کنید:
+از صفحه [GitHub Releases](https://github.com/ArsinShaabani/ArsinUltimateCarDash/releases/latest) نسخه مناسب مانیتور خود را دریافت کنید:
 
 | فایل APK | حجم تقریبی | مناسب برای |
 |---|---|---|
 | `ArsinUltimateCarDash-android8plus-arm64-v8a.apk` | ~14.7 MB | مانیتورهای ۶۴ بیتی (UIS7862، TS10، Qualcomm و...) — **پیشنهادی** |
-| `ArsinUltimateCarDash-android8plus-armeabi-v7a.apk` | ~11.7 MB | مانیتورهای ۳۲ بیتی اقتصادی اندروید ۸ و ۹ (AC8227L، Allwinner T3 و...) |
-| `ArsinUltimateCarDash-android8plus-universal.apk` | ~44.8 MB | نسخه جامع (سازگار با تمام معماری‌ها) |
+| `ArsinUltimateCarDash-android8plus-armeabi-v7a.apk` | ~11.8 MB | مانیتورهای ۳۲ بیتی اقتصادی اندروید ۸ و ۹ (AC8227L، Allwinner T3 و...) |
+| `ArsinUltimateCarDash-android8plus-universal.apk` | ~44.9 MB | نسخه جامع (سازگار با تمام معماری‌ها شامل امولاتور `x86_64`) |
 
 ---
 
@@ -115,5 +99,5 @@ cd ArsinUltimateCarDash
 
 ## مجوز و منابع
 
-منتشرشده تحت مجوز **MIT** (جزئیات در [LICENSE](LICENSE) و [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).  
-طراحی رابط کاربری، منطق رینگ ۵-LED و پروتکل USB HID ولوم‌ها با الهام از پروژه متن‌باز **[TrailCurrent Godwit](https://github.com/trailcurrentoss/TrailCurrentGodwit)** برای مانیتورهای اندروید ۸ به بالا بازطراحی و توسعه داده شده است.
+منتشرشده تحت مجوز **MIT** ([LICENSE](LICENSE) و [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).  
+طراحی کانسپت OLED، منطق رینگ ۵-LED و پروتکل USB HID ولوم‌ها با الهام از پروژه متن‌باز **[TrailCurrent Godwit](https://github.com/trailcurrentoss/TrailCurrentGodwit)** برای مانیتورهای اندروید ۸ به بالا بازطراحی و به‌طور کامل توسعه داده شده است.

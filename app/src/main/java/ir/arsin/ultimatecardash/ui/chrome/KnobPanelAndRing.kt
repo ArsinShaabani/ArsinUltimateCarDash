@@ -52,12 +52,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Tactile On-Screen Haptic Rotary Dial inspired by Waveshare Knob 1.8" & Godwit Dial 1.28".
- *
- * - Spin your finger around the outer glowing bezel to turn (triggers crisp haptic ticks every 24 deg!)
- * - Tap the center glass to Press
- * - Long-press the center glass to Hold
- * Works standalone on any touchscreen — and stays 100% synced if physical USB dials are plugged in.
+ * Luxury Machined-Titanium On-Screen Haptic Rotary Dial inspired by Waveshare Knob 1.8"
+ * and matching the flagship OLED cockpit preview:
+ * - 36 knurled machined bezel notches with specular metallic gradient
+ * - 3-layer luminous neon bloom progress arc
+ * - Glowing 5-LED halo beads embedded in the upper metal bezel
+ * - Deep matte-black recessed OLED center well
  */
 @Composable
 fun OnScreenRotaryDial(
@@ -66,7 +66,7 @@ fun OnScreenRotaryDial(
     onTurn: (Int) -> Unit,
     onPress: () -> Unit,
     onHold: () -> Unit,
-    size: Dp = 148.dp,
+    size: Dp = 160.dp,
     modifier: Modifier = Modifier
 ) {
     val p = LocalDashPalette.current
@@ -130,12 +130,12 @@ fun OnScreenRotaryDial(
     ) {
         Canvas(modifier = Modifier.size(size)) {
             val c = Offset(this.size.width / 2f, this.size.height / 2f)
-            val outerR = this.size.minDimension / 2f - 4f
+            val outerR = this.size.minDimension / 2f - 3f
 
-            // Soft ambient outer halo
+            // 1. Subtle ambient radial neon halo around bezel
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(indicatorColor.copy(alpha = 0.24f), Color.Transparent),
+                    colors = listOf(indicatorColor.copy(alpha = 0.22f), Color.Transparent),
                     center = c,
                     radius = outerR + 6f
                 ),
@@ -143,65 +143,112 @@ fun OnScreenRotaryDial(
                 center = c
             )
 
-            // Machined matte-obsidian rotary bezel
+            // 2. Machined metallic anodized aluminum outer ring
             drawCircle(
                 brush = Brush.linearGradient(
-                    colors = if (p.dark) listOf(Color(0xFF282D35), Color(0xFF0E1014)) else listOf(Color(0xFFE3E7EC), Color(0xFFCBD2D9)),
+                    colors = if (p.dark) {
+                        listOf(Color(0xFF39414D), Color(0xFF1A1E26), Color(0xFF0C0F14), Color(0xFF232933))
+                    } else {
+                        listOf(Color(0xFFECEFF4), Color(0xFFC8D0DA))
+                    },
                     start = Offset(0f, 0f),
                     end = Offset(this.size.width, this.size.height)
                 ),
-                radius = outerR - 4f,
+                radius = outerR - 2f,
                 center = c
             )
+            // Outer machined rim hairline
+            drawCircle(
+                brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.Black.copy(alpha = 0.4f))),
+                radius = outerR - 2f,
+                center = c,
+                style = Stroke(width = 1.6f)
+            )
 
-            // 24 precision knurled perimeter ticks
-            for (i in 0 until 24) {
-                val rad = (i * 15f) * PI / 180.0
-                val p1 = Offset(c.x + ((outerR - 6f) * cos(rad)).toFloat(), c.y + ((outerR - 6f) * sin(rad)).toFloat())
+            // 3. 36 Precision knurled perimeter grooves
+            for (i in 0 until 36) {
+                val rad = (i * 10f) * PI / 180.0
+                val p1 = Offset(c.x + ((outerR - 3.5f) * cos(rad)).toFloat(), c.y + ((outerR - 3.5f) * sin(rad)).toFloat())
                 val p2 = Offset(c.x + ((outerR - 11f) * cos(rad)).toFloat(), c.y + ((outerR - 11f) * sin(rad)).toFloat())
-                drawLine(p.line.copy(alpha = 0.65f), p1, p2, strokeWidth = 1.6f)
+                drawLine(Color.Black.copy(alpha = 0.55f), p1, p2, strokeWidth = 1.6f)
             }
 
-            // Inner OLED glass well
-            drawCircle(color = p.screen, radius = outerR - 15f, center = c)
-            drawCircle(color = p.line.copy(alpha = 0.8f), radius = outerR - 15f, center = c, style = Stroke(width = 2f))
+            // 4. Recessed deep-OLED center glass well
+            val glassR = outerR - 17f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = if (p.dark) listOf(Color(0xFF0F1319), Color(0xFF040507)) else listOf(Color.White, Color(0xFFEFF3F7)),
+                    center = Offset(c.x, c.y - glassR * 0.25f),
+                    radius = glassR * 1.25f
+                ),
+                radius = glassR,
+                center = c
+            )
+            drawCircle(color = Color.White.copy(alpha = 0.10f), radius = glassR, center = c, style = Stroke(width = 1.5f))
 
-            // Glowing progress sweep arc
-            val arcInset = 18f
+            // 5. 3-Layer Neon Bloom Progress Arc inside glass rim
+            val arcInset = 22f
             val arcSize = Size(this.size.width - arcInset * 2, this.size.height - arcInset * 2)
             drawArc(
-                color = p.track,
+                color = p.track.copy(alpha = 0.7f),
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
                 topLeft = Offset(arcInset, arcInset),
                 size = arcSize,
-                style = Stroke(width = 5.5f, cap = StrokeCap.Round)
+                style = Stroke(width = 6f, cap = StrokeCap.Round)
             )
             val fillFrac = when {
                 knob.scaleSteps > 0 -> (knob.scalePos.toFloat() / knob.scaleSteps.toFloat()).coerceIn(0.08f, 1f)
-                else -> 0.65f
+                else -> 0.72f
             }
+            val sweepDeg = 270f * fillFrac
+            // Outer bloom layer
             drawArc(
-                color = indicatorColor,
+                color = indicatorColor.copy(alpha = 0.18f),
                 startAngle = 135f,
-                sweepAngle = 270f * fillFrac,
+                sweepAngle = sweepDeg,
                 useCenter = false,
                 topLeft = Offset(arcInset, arcInset),
                 size = arcSize,
-                style = Stroke(width = 6f, cap = StrokeCap.Round)
+                style = Stroke(width = 14f, cap = StrokeCap.Round)
+            )
+            // Mid glow layer
+            drawArc(
+                color = indicatorColor.copy(alpha = 0.45f),
+                startAngle = 135f,
+                sweepAngle = sweepDeg,
+                useCenter = false,
+                topLeft = Offset(arcInset, arcInset),
+                size = arcSize,
+                style = Stroke(width = 8.5f, cap = StrokeCap.Round)
+            )
+            // Crisp neon core
+            drawArc(
+                color = indicatorColor,
+                startAngle = 135f,
+                sweepAngle = sweepDeg,
+                useCenter = false,
+                topLeft = Offset(arcInset, arcInset),
+                size = arcSize,
+                style = Stroke(width = 5f, cap = StrokeCap.Round)
             )
 
-            // 5 Godwit RGB LEDs at -144, -72, 0, 72, 144 deg
-            val ledR = outerR - 8f
+            // 6. 5 Godwit RGB LEDs embedded along the upper bezel arc (exact Waveshare/Godwit look!)
+            val ledR = outerR - 9.5f
+            val ledAnglesDeg = floatArrayOf(-56f, -28f, 0f, 28f, 56f)
             for (k in 0 until 5) {
                 val rgb = knob.leds.getOrNull(k) ?: RingEngine.Rgb(0, 0, 0)
-                val ledCol = Color(rgb.r, rgb.g, rgb.b)
-                val rad = (RingEngine.POS[k] - 90f) * PI / 180.0
+                val lit = (rgb.r + rgb.g + rgb.b) > 14
+                val ledCol = if (lit) Color(rgb.r, rgb.g, rgb.b) else Color(0xFF282E38)
+                val rad = (ledAnglesDeg[k] - 90f) * PI / 180.0
                 val pt = Offset(c.x + (ledR * cos(rad)).toFloat(), c.y + (ledR * sin(rad)).toFloat())
-                if (rgb.r + rgb.g + rgb.b > 14) {
-                    drawCircle(color = ledCol.copy(alpha = 0.32f), radius = 11f, center = pt)
-                    drawCircle(color = ledCol, radius = 4.6f, center = pt)
+                if (lit) {
+                    drawCircle(color = ledCol.copy(alpha = 0.35f), radius = 10f, center = pt)
+                    drawCircle(color = ledCol, radius = 4.2f, center = pt)
+                    drawCircle(color = Color.White.copy(alpha = 0.7f), radius = 1.6f, center = pt)
+                } else {
+                    drawCircle(color = ledCol, radius = 3.2f, center = pt)
                 }
             }
         }
@@ -216,24 +263,24 @@ fun OnScreenRotaryDial(
                 color = p.tx2,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
+                letterSpacing = 1.1.sp,
                 maxLines = 1
             )
             Text(
                 text = "${knob.value}${knob.unit}",
                 style = tabularNumberStyle(
-                    sizeSp = if (knob.value.length > 4) 16f else 24f,
+                    sizeSp = if (knob.value.length > 4) 17f else 28f,
                     weight = FontWeight.ExtraBold,
-                    color = p.named(knob.colorName)
+                    color = p.tx
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = knob.sub,
-                color = p.tx2,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
+                color = indicatorColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -243,7 +290,6 @@ fun OnScreenRotaryDial(
 
 /**
  * Tactile popup panel triggered when tapping Left/Right Knob hints in the BottomBar.
- * Embeds the live draggable `OnScreenRotaryDial` plus +/- step buttons and Press/Hold pills.
  */
 @Composable
 fun KnobPanelPopup(
@@ -262,9 +308,9 @@ fun KnobPanelPopup(
     val holdLabel = parts.getOrNull(1)?.removePrefix("Hold · ").orEmpty()
 
     DashCard(
-        modifier = modifier.width(340.dp),
+        modifier = modifier.width(346.dp),
         radius = 24.dp,
-        backgroundColor = p.card
+        topAccentBar = Color(0xFF000000L or knob.indicatorHex.toLong())
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -299,7 +345,7 @@ fun KnobPanelPopup(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(50.dp)
                         .clip(CircleShape)
                         .background(p.track)
                         .clickable { onTurn(-1) },
@@ -314,12 +360,12 @@ fun KnobPanelPopup(
                     onTurn = onTurn,
                     onPress = onPress,
                     onHold = onHold,
-                    size = 140.dp
+                    size = 148.dp
                 )
 
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(50.dp)
                         .clip(CircleShape)
                         .background(p.track)
                         .clickable { onTurn(+1) },
@@ -337,7 +383,7 @@ fun KnobPanelPopup(
                     label = pressLabel,
                     onClick = onPress,
                     accent = true,
-                    height = 44.dp,
+                    height = 42.dp,
                     modifier = Modifier.weight(1f)
                 )
                 if (holdLabel.isNotBlank()) {
@@ -345,7 +391,7 @@ fun KnobPanelPopup(
                         label = holdLabel,
                         onClick = onHold,
                         accent = false,
-                        height = 44.dp,
+                        height = 42.dp,
                         modifier = Modifier.weight(1f)
                     )
                 }
