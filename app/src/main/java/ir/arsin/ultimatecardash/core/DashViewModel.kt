@@ -83,6 +83,9 @@ class DashViewModel(private val appContext: Context) {
             assistantWakeWordEnabled = prefs.wakeWordEnabled,
             llmEndpointUrl = prefs.llmEndpointUrl,
             offlineTilesPath = prefs.offlineTilesPath,
+            cartoApiKeyOverride = prefs.cartoApiKey,
+            navMapStyle = prefs.navMapStyle,
+            nav3dBuildingsEnabled = prefs.nav3dBuildings,
             obd = VehicleObdState(profile = prefs.obdProfile),
             diag = CarDiagState(
                 coolantAlertC = prefs.coolantAlertC,
@@ -203,15 +206,18 @@ class DashViewModel(private val appContext: Context) {
                         val snap = NavigationMath.snapToRoute(gps.lat, gps.lon, r.coordinates)
                         val (stepIdx, distToTurn) = NavigationMath.resolveActiveStep(snap.snappedLat, snap.snappedLon, r)
                         val curStep = r.steps.getOrNull(stepIdx)
+                        val thenStep = r.steps.getOrNull(stepIdx + 1)
                         val remKm = (snap.remainingMeters / 1000f).coerceAtLeast(0f)
                         val spdRef = gps.speedKmh.coerceAtLeast(25f)
                         val remEta = ((remKm / spdRef) * 60f).roundToInt().coerceAtLeast(1)
                         if (stepIdx != lastAnnouncedStepIdx && curStep != null && !st.navVoiceMuted) {
                             lastAnnouncedStepIdx = stepIdx
-                            voiceEngine.speak(
-                                if (st.persian) curStep.instructionFa else curStep.instructionEn,
-                                st.persian
-                            )
+                            val spoken = if (st.persian) {
+                                if (distToTurn in 120..500) "در $distToTurn متری ${curStep.instructionFa}" else curStep.instructionFa
+                            } else {
+                                if (distToTurn in 120..500) "In $distToTurn meters, ${curStep.instructionEn}" else curStep.instructionEn
+                            }
+                            voiceEngine.speak(spoken, st.persian)
                         }
                         if (snap.offRouteMeters > 68f && now - lastRerouteMs > 12_000L) {
                             lastRerouteMs = now
@@ -232,6 +238,9 @@ class DashViewModel(private val appContext: Context) {
                             nextManeuverFa = curStep?.instructionFa ?: r.nextManeuverFa,
                             nextManeuverType = curStep?.maneuverType ?: r.nextManeuverType,
                             nextManeuverModifier = curStep?.maneuverModifier ?: r.nextManeuverModifier,
+                            thenManeuverFa = thenStep?.instructionFa.orEmpty(),
+                            thenManeuverType = thenStep?.maneuverType.orEmpty(),
+                            thenManeuverModifier = thenStep?.maneuverModifier.orEmpty(),
                             nextStreet = curStep?.streetName ?: r.nextStreet
                         )
                     } else r
@@ -1598,6 +1607,45 @@ class DashViewModel(private val appContext: Context) {
     fun launchNativePhone() { if (!mcuBridge.launchNativeBluetoothPhone()) showToast("No native MCU Bluetooth Phone app found") }
     fun launchNativeDsp() { if (!mcuBridge.launchNativeDspEqualizer()) showToast("No native DSP/Equalizer app found") }
     fun launchNativeCamera() { if (!mcuBridge.launchNativeCameraOr360()) showToast("No native MCU 360/Camera app found — CameraX active") }
+
+    fun setCartoApiKey(key: String) {
+        val clean = key.trim()
+        prefs.cartoApiKey = clean
+        _state.update { it.copy(cartoApiKeyOverride = clean) }
+        showToast(if (clean.isNotBlank()) "کلید API نقشه CARTO ذخیره و فعال شد ✓" else "کلید پیش‌فرض CARTO فعال شد ✓")
+    }
+
+    fun setNavMapStyle(style: NavMapStyle) {
+        prefs.navMapStyle = style
+        _state.update { it.copy(navMapStyle = style) }
+        showToast("نقشه تغییر کرد: ${style.labelFa} ✓")
+    }
+
+    fun toggle3dBuildings() {
+        val next = !_state.value.nav3dBuildingsEnabled
+        prefs.nav3dBuildings = next
+        _state.update { it.copy(nav3dBuildingsEnabled = next) }
+        showToast(if (next) "نمای ساختمان‌های سه‌بعدی فعال شد ✓" else "ساختمان‌های سه‌بعدی مخفی شدند")
+    }
+
+    fun toggleMap3dTilt() {
+        val next = !_state.value.map3dTilt
+        _state.update { it.copy(map3dTilt = next) }
+        showToast(if (next) "نمای دوربین سه‌بعدی (58°) فعال شد ✓" else "نمای دوربین دوبعدی (بالا به پایین)")
+    }
+
+    fun selectRouteAlternative(index: Int) {
+        val cur = _state.value.activeRoute ?: return
+        if (cur.alternatives.isEmpty() || index == cur.selectedAlternativeIndex) return
+        stopRouteSimulation()
+        lastAnnouncedStepIdx = -1
+        val switched = NavigationRemoteApi.buildSummaryForAlternative(cur.destinationName, cur.alternatives, index)
+        _state.update { it.copy(activeRoute = switched) }
+        val alt = cur.alternatives.getOrNull(index)
+        if (alt != null) {
+            showToast("${alt.summaryLabel} (${alt.etaMinutes} دقیقه · ${"%.1f".format(alt.distanceKm)} km)")
+        }
+    }
     fun launchAndroidApp(pkg: String) { if (!mcuBridge.launchApp(pkg)) showToast("Unable to launch $pkg") }
 
     // --- Real OSRM Turn-by-Turn Navigation, Search, POI Categories, Map-Matching & Preview Drive ---
@@ -1725,6 +1773,7 @@ class DashViewModel(private val appContext: Context) {
                 val (sLat, sLon, brg) = NavigationMath.samplePointAlongRoute(cur.coordinates, distTraveledM)
                 val (stepIdx, distToTurn) = NavigationMath.resolveActiveStep(sLat, sLon, cur)
                 val stp = cur.steps.getOrNull(stepIdx)
+                val thenStp = cur.steps.getOrNull(stepIdx + 1)
                 val remKm = ((totalM - distTraveledM) / 1000.0).toFloat().coerceAtLeast(0f)
                 val remEta = ((remKm / 54f) * 60f).roundToInt().coerceAtLeast(1)
                 if (stepIdx != lastAnnouncedStepIdx && stp != null && !_state.value.navVoiceMuted) {
@@ -1746,6 +1795,9 @@ class DashViewModel(private val appContext: Context) {
                             nextManeuverFa = stp?.instructionFa ?: cur.nextManeuverFa,
                             nextManeuverType = stp?.maneuverType ?: cur.nextManeuverType,
                             nextManeuverModifier = stp?.maneuverModifier ?: cur.nextManeuverModifier,
+                            thenManeuverFa = thenStp?.instructionFa.orEmpty(),
+                            thenManeuverType = thenStp?.maneuverType.orEmpty(),
+                            thenManeuverModifier = thenStp?.maneuverModifier.orEmpty(),
                             nextStreet = stp?.streetName ?: cur.nextStreet
                         )
                     )

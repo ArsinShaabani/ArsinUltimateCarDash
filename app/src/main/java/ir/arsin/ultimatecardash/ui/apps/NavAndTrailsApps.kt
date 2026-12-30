@@ -1,5 +1,7 @@
 package ir.arsin.ultimatecardash.ui.apps
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.ColorMatrix
@@ -8,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,14 +27,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FiberManualRecord
@@ -42,6 +49,8 @@ import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.LocalParking
+import androidx.compose.material.icons.rounded.LocalPharmacy
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PinDrop
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -57,6 +66,7 @@ import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.material.icons.rounded.TurnSlightLeft
 import androidx.compose.material.icons.rounded.TurnSlightRight
 import androidx.compose.material.icons.rounded.UTurnLeft
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Work
@@ -90,26 +100,46 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import ir.arsin.ultimatecardash.BuildConfig
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
 import ir.arsin.ultimatecardash.core.LocalDashPalette
+import ir.arsin.ultimatecardash.core.NavMapStyle
 import ir.arsin.ultimatecardash.core.NavPlaceResult
 import ir.arsin.ultimatecardash.core.RouteSummary
 import ir.arsin.ultimatecardash.core.tabularNumberStyle
 import ir.arsin.ultimatecardash.core.tr
+import ir.arsin.ultimatecardash.hardware.NavigationMath
 import ir.arsin.ultimatecardash.ui.chrome.DashActionButton
 import ir.arsin.ultimatecardash.ui.chrome.DashCard
 import ir.arsin.ultimatecardash.ui.chrome.DashPill
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.gestures.MoveGestureDetector
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillExtrusionLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.MapView
+import org.osmdroid.views.MapView as OsmMapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
@@ -117,255 +147,87 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import org.maplibre.android.maps.MapView as MapLibreMapView
 
 /**
- * Full Flagship Crash-Proof Automotive Turn-by-Turn Navigation App (OSMDroid HD + OSRM Road Routing + Map-Matching):
- * - Zero native OpenGL SIGSEGV crashes — runs locked at 60 FPS on EVERY Android 8.0–15 head unit & smartphone!
- * - 3 HD Map Styles with 1-tap switcher + automatic 128 MB offline road tile caching:
- *     0 = Persian Streets OLED Night (OSM Persian street names with luxury midnight-charcoal automotive filter!)
- *     1 = CartoDB Dark Matter HD (@2x Retina dark OLED vector-crisp tiles)
- *     2 = CartoDB Voyager Day HD (@2x daylight automotive map)
- * - Draws glowing dual-layer neon cyan/emerald OSRM road-following polylines + alternative route + destination pin
- * - Geo-anchored glowing vehicle chevron snapped smoothly INSIDE actual road lanes with live 360° heading-up map rotation
- * - Long-press (or Pin-Drop tap) anywhere on the map to immediately route to that exact street!
- * - Persian & English search, 1-tap nearby POI categories (Gas, Parking, Mechanic, Hospital, Cafe), Home/Work favorites,
- *   full expandable turn steps list, arrival ETA clock, voice guidance & real street-following Demo Drive Preview!
+ * Dual-Engine Flagship Automotive Navigation App (v3.1.0):
+ * - Engine 1: MapLibre Native 3D Vector GL (`FillExtrusionLayer` REAL 3D extruded buildings, 58° 3D Chase-Cam,
+ *             CARTO Dark/Voyager 3D with user API key + OpenFreeMap Fiord/Liberty/Dark 3D!)
+ * - Engine 2: OSMDroid 2D HD Offline-Cached Map (Persian streets OLED Night + CARTO Day Retina @2x + 128 MB SQLite cache,
+ *             also acts as guaranteed zero-crash fallback on legacy OpenGL ES 2.0 Chinese head units!)
+ * - Pro Turn-by-Turn Navigator: up to 3 selectable OSRM alternative routes, Next + "Then Turn" maneuver preview,
+ *   road-snapped glowing chevron, 1-tap Route Overview, 7 Iranian POI categories, long-press routing, Persian TTS & Demo Drive!
  */
 @Composable
 fun NavMapApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     var searchOpen by remember { mutableStateOf(false) }
     var stepsOpen by remember { mutableStateOf(false) }
+    var stylePickerOpen by remember { mutableStateOf(false) }
     var pinTapMode by remember { mutableStateOf(false) }
     var followVehicle by remember { mutableStateOf(true) }
-    var mapLayerMode by remember { mutableIntStateOf(if (state.darkTheme) 0 else 2) } // 0=Persian Night, 1=Dark HD, 2=Day HD
+    var overviewTrigger by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
 
-    val cartoDarkHd = remember {
-        object : OnlineTileSourceBase(
-            "CartoDarkHD", 2, 19, 512, "@2x.png",
-            arrayOf(
-                "https://a.basemaps.cartocdn.com/dark_all/",
-                "https://b.basemaps.cartocdn.com/dark_all/",
-                "https://c.basemaps.cartocdn.com/dark_all/"
-            )
-        ) {
-            override fun getTileURLString(pMapTileIndex: Long): String =
-                "$baseUrl${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}$mImageFilenameEnding"
-        }
+    val supportsGlEs3 = remember(context) { isOpenGlEs3Supported(context) }
+    val effectiveCartoKey = remember(state.cartoApiKeyOverride) {
+        state.cartoApiKeyOverride.ifBlank { BuildConfig.CARTO_BASEMAPS_KEY }.trim()
     }
+    val use3dVectorEngine = state.navMapStyle.is3dVector && supportsGlEs3
 
-    val cartoDayHd = remember {
-        object : OnlineTileSourceBase(
-            "CartoVoyagerHD", 2, 19, 512, "@2x.png",
-            arrayOf(
-                "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
-                "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-                "https://c.basemaps.cartocdn.com/rastertiles/voyager/"
-            )
-        ) {
-            override fun getTileURLString(pMapTileIndex: Long): String =
-                "$baseUrl${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}$mImageFilenameEnding"
-        }
-    }
-
-    val midnightNightFilter = remember {
-        // Luxury MBUX / Tesla Obsidian-Slate Night Filter:
-        // Desaturates pastel OSM colors first, then smoothly inverts into pure charcoal-slate
-        // so Persian street names pop crisp white with zero neon-purple artifacts!
-        val desat = ColorMatrix().apply { setSaturation(0.22f) }
-        val invertDark = ColorMatrix(
-            floatArrayOf(
-                -0.88f, 0f, 0f, 0f, 224f,
-                0f, -0.87f, 0f, 0f, 228f,
-                0f, 0f, -0.84f, 0f, 236f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-        invertDark.preConcat(desat)
-        ColorMatrixColorFilter(invertDark)
-    }
-
-    val vehicleDrawable = remember(context) { BitmapDrawable(context.resources, createVehicleArrowBitmap()) }
-    val destDrawable = remember(context) { BitmapDrawable(context.resources, createDestPinBitmap()) }
-
-    val mapView = remember {
-        MapView(context).apply {
-            setMultiTouchControls(true)
-            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            isTilesScaledToDpi = true
-            minZoomLevel = 4.0
-            maxZoomLevel = 19.5
-            controller.setZoom(state.mapZoom)
-            controller.setCenter(GeoPoint(state.gps.lat, state.gps.lon))
-        }
-    }
-
-    // Persistent map overlays (reused cleanly with zero flicker or GC churn!)
-    val altRouteLine = remember(mapView) {
-        Polyline(mapView).apply {
-            outlinePaint.color = 0x9964748B.toInt()
-            outlinePaint.strokeWidth = 9f
-            outlinePaint.strokeCap = Paint.Cap.ROUND
-            outlinePaint.strokeJoin = Paint.Join.ROUND
-        }
-    }
-    val mainRouteHalo = remember(mapView) {
-        Polyline(mapView).apply {
-            outlinePaint.color = 0x660284C7
-            outlinePaint.strokeWidth = 22f
-            outlinePaint.strokeCap = Paint.Cap.ROUND
-            outlinePaint.strokeJoin = Paint.Join.ROUND
-        }
-    }
-    val mainRouteCore = remember(mapView) {
-        Polyline(mapView).apply {
-            outlinePaint.color = 0xFF38E8FF.toInt()
-            outlinePaint.strokeWidth = 10f
-            outlinePaint.strokeCap = Paint.Cap.ROUND
-            outlinePaint.strokeJoin = Paint.Join.ROUND
-        }
-    }
-    val destMarker = remember(mapView) {
-        Marker(mapView).apply {
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            icon = destDrawable
-            isEnabled = false
-        }
-    }
-    val vehicleMarker = remember(mapView) {
-        Marker(mapView).apply {
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            icon = vehicleDrawable
-            isFlat = true
-        }
-    }
-
-    // Attach overlays + Long-press & Pin-Drop map listeners once
-    DisposableEffect(mapView) {
-        val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
-            override fun singleTapConfirmedHelper(pt: GeoPoint): Boolean {
-                if (pinTapMode) {
-                    pinTapMode = false
-                    vm.startRouteToCoordinate(pt.latitude, pt.longitude, "مقصد پین‌شده روی نقشه")
-                    followVehicle = true
-                    return true
-                }
-                return false
-            }
-
-            override fun longPressHelper(pt: GeoPoint): Boolean {
-                vm.startRouteToCoordinate(pt.latitude, pt.longitude, "مقصد انتخابی روی نقشه")
-                followVehicle = true
-                return true
-            }
-        })
-        mapView.overlays.clear()
-        mapView.overlays.add(eventsOverlay)
-        mapView.overlays.add(altRouteLine)
-        mapView.overlays.add(mainRouteHalo)
-        mapView.overlays.add(mainRouteCore)
-        mapView.overlays.add(destMarker)
-        mapView.overlays.add(vehicleMarker)
-        mapView.addMapListener(object : MapListener {
-            override fun onScroll(event: ScrollEvent?): Boolean = false
-            override fun onZoom(event: ZoomEvent?): Boolean = false
-        })
-        onDispose {
-            runCatching { mapView.onDetach() }
-        }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> runCatching { mapView.onResume() }
-                Lifecycle.Event.ON_PAUSE -> runCatching { mapView.onPause() }
-                else -> {}
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        runCatching { mapView.onResume() }
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            runCatching { mapView.onPause() }
-        }
-    }
-
-    // Apply selected HD Map Tile Source + Persian Night OLED ColorFilter!
-    LaunchedEffect(mapLayerMode, state.darkTheme) {
-        when (mapLayerMode) {
-            0 -> {
-                mapView.setTileSource(TileSourceFactory.MAPNIK)
-                mapView.overlayManager.tilesOverlay.setColorFilter(midnightNightFilter)
-            }
-            1 -> {
-                mapView.setTileSource(cartoDarkHd)
-                mapView.overlayManager.tilesOverlay.setColorFilter(null)
-            }
-            else -> {
-                mapView.setTileSource(cartoDayHd)
-                mapView.overlayManager.tilesOverlay.setColorFilter(null)
-            }
-        }
-        mapView.invalidate()
-    }
-
-    // Effective geo-anchored vehicle coordinates (road-snapped inside actual streets when routing!)
     val route = state.activeRoute
     val carLat = if (route != null && route.snappedLat != 0.0) route.snappedLat else state.gps.lat
     val carLon = if (route != null && route.snappedLon != 0.0) route.snappedLon else state.gps.lon
     val carBearing = if (route != null && route.snappedLat != 0.0) route.snappedBearingDeg else state.gps.bearingDeg
 
-    // Update road-following route polylines, alternative route, destination beacon & vehicle arrow cleanly!
-    LaunchedEffect(route?.coordinates, route?.altCoordinates, carLat, carLon, carBearing, state.mapHeadingUp, state.mapZoom, followVehicle) {
-        val mainPts = route?.coordinates?.map { GeoPoint(it.first, it.second) }.orEmpty()
-        val altPts = route?.altCoordinates?.map { GeoPoint(it.first, it.second) }.orEmpty()
-        mainRouteHalo.setPoints(mainPts)
-        mainRouteCore.setPoints(mainPts)
-        altRouteLine.setPoints(altPts)
-
-        val dest = mainPts.lastOrNull()
-        if (dest != null) {
-            destMarker.position = dest
-            destMarker.title = route?.destinationName ?: "مقصد"
-            destMarker.isEnabled = true
-        } else {
-            destMarker.isEnabled = false
-        }
-
-        val carPt = GeoPoint(carLat, carLon)
-        vehicleMarker.position = carPt
-        if (state.mapHeadingUp) {
-            // Map rotates to align road heading straight UP -> screen-aligned arrow always points dead-straight ahead!
-            vehicleMarker.isFlat = false
-            vehicleMarker.rotation = 0f
-        } else {
-            vehicleMarker.isFlat = true
-            vehicleMarker.rotation = -carBearing
-        }
-
-        if (followVehicle) {
-            val targetZoom = when {
-                route != null && state.gps.speedKmh > 90f -> minOf(state.mapZoom, 15.0)
-                route != null -> maxOf(state.mapZoom, 16.0)
-                else -> state.mapZoom
-            }
-            mapView.mapOrientation = if (state.mapHeadingUp) -carBearing else 0f
-            mapView.controller.animateTo(carPt, targetZoom, 320L)
-        }
-        mapView.invalidate()
-    }
-
     Box(modifier = Modifier.fillMaxSize().background(p.bg)) {
-        // Real Hardware-Accelerated OSMDroid Native MapView (Zero Native GL SIGSEGV!)
-        AndroidView(
-            factory = { mapView },
-            modifier = Modifier.fillMaxSize()
-        )
+        // Dual-Engine Map Surface (Live switchable between 5 3D Vector Building styles & 2 2D Offline HD styles!)
+        if (use3dVectorEngine) {
+            MapLibre3DNavigationView(
+                styleChoice = state.navMapStyle,
+                cartoKey = effectiveCartoKey,
+                buildings3dEnabled = state.nav3dBuildingsEnabled,
+                tilt3d = state.map3dTilt,
+                headingUp = state.mapHeadingUp,
+                mapZoom = state.mapZoom,
+                followVehicle = followVehicle,
+                overviewTrigger = overviewTrigger,
+                pinTapMode = pinTapMode,
+                carLat = carLat,
+                carLon = carLon,
+                carBearing = carBearing,
+                speedKmh = if (route?.simulationActive == true) route.simulationSpeedKmh else state.gps.speedKmh,
+                route = route,
+                onManualPan = { followVehicle = false },
+                onPickDestination = { lat, lon, label ->
+                    pinTapMode = false
+                    followVehicle = true
+                    vm.startRouteToCoordinate(lat, lon, label)
+                }
+            )
+        } else {
+            OsmDroid2DNavigationView(
+                styleChoice = state.navMapStyle,
+                cartoKey = effectiveCartoKey,
+                headingUp = state.mapHeadingUp,
+                mapZoom = state.mapZoom,
+                followVehicle = followVehicle,
+                overviewTrigger = overviewTrigger,
+                pinTapMode = pinTapMode,
+                carLat = carLat,
+                carLon = carLon,
+                carBearing = carBearing,
+                speedKmh = if (route?.simulationActive == true) route.simulationSpeedKmh else state.gps.speedKmh,
+                route = route,
+                onPickDestination = { lat, lon, label ->
+                    pinTapMode = false
+                    followVehicle = true
+                    vm.startRouteToCoordinate(lat, lon, label)
+                }
+            )
+        }
 
         // Pin-Drop Mode Banner
         if (pinTapMode) {
@@ -379,13 +241,13 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
             )
         }
 
-        // Top-Left: Real Turn-by-Turn Maneuver HUD OR Search + Quick POI Panel
+        // Top-Left: Pro Turn-by-Turn Maneuver HUD (with "Then Turn" + Multi-Route Picker) OR Search + POI Panel
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(top = 50.dp, start = 16.dp)
-                    .width(356.dp),
+                    .width(362.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (route != null) {
@@ -395,14 +257,15 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                         stepsOpen = stepsOpen,
                         onToggleSteps = { stepsOpen = !stepsOpen },
                         onToggleVoice = { vm.toggleNavVoiceMuted() },
-                        onToggleSim = { vm.toggleRouteSimulation() },
+                        onToggleSim = { vm.toggleRouteSimulation(); followVehicle = true },
+                        onSelectAlternative = { idx -> vm.selectRouteAlternative(idx); followVehicle = false; overviewTrigger++ },
                         onEndRoute = { vm.cancelRoute(); stepsOpen = false }
                     )
 
                     if (stepsOpen && route.steps.isNotEmpty()) {
                         DashCard(radius = 18.dp, backgroundColor = p.card.copy(alpha = 0.96f)) {
                             LazyColumn(
-                                modifier = Modifier.fillMaxWidth().height(180.dp).padding(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(175.dp).padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 itemsIndexed(route.steps) { idx, st ->
@@ -432,7 +295,7 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = formatMetersShort(st.distanceMeters),
+                                            text = "\u2066${formatMetersShort(st.distanceMeters)}\u2069",
                                             style = tabularNumberStyle(10f, FontWeight.Bold, p.tx2)
                                         )
                                     }
@@ -445,7 +308,7 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                         radius = 22.dp,
                         backgroundColor = p.card.copy(alpha = 0.94f),
                         topAccentBar = p.cool,
-                        onClick = { searchOpen = true }
+                        onClick = { searchOpen = true; stylePickerOpen = false }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -455,7 +318,7 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                             Icon(Icons.Rounded.Search, null, tint = p.acc, modifier = Modifier.size(22.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("کجا برویم؟ (جستجوی خیابان، میدان، مکان)", color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("یا روی هر خیابان لمس طولانی کنید تا مسیر خیابانی کشیده شود", color = p.tx2, fontSize = 10.sp)
+                                Text("یا روی هر خیابان لمس طولانی کنید تا مسیر سه‌بعدی کشیده شود", color = p.tx2, fontSize = 10.sp)
                             }
                             if (state.navRouting) {
                                 CircularProgressIndicator(color = p.acc, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -463,13 +326,15 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                         }
                     }
 
-                    // 1-Tap Automotive POI Category Shortcuts
+                    // 7 1-Tap Automotive POI Category Shortcuts (Iran & Global)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val cats = listOf(
                             Triple("پمپ بنزین", "fuel", Icons.Rounded.LocalGasStation),
+                            Triple("جایگاه CNG", "cng fuel", Icons.Rounded.LocalGasStation),
                             Triple("پارکینگ", "parking", Icons.Rounded.LocalParking),
                             Triple("تعمیرگاه", "car repair", Icons.Rounded.Build),
                             Triple("بیمارستان", "hospital", Icons.Rounded.LocalHospital),
+                            Triple("داروخانه", "pharmacy", Icons.Rounded.LocalPharmacy),
                             Triple("کافه", "cafe", Icons.Rounded.LocalCafe)
                         )
                         items(cats) { (lbl, q, ic) ->
@@ -481,6 +346,7 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                                 borderColor = Color.White.copy(alpha = 0.10f),
                                 onClick = {
                                     searchOpen = true
+                                    stylePickerOpen = false
                                     query = lbl
                                     vm.searchNearbyCategory(q)
                                 }
@@ -488,7 +354,7 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                         }
                     }
 
-                    // Quick Saved Home / Work Favorites + Pin-Drop Mode
+                    // Saved Home / Work Favorites + Pin-Drop Mode
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val home = state.savedPlaces.firstOrNull { it.category == "home" }
                         val work = state.savedPlaces.firstOrNull { it.category == "work" }
@@ -626,21 +492,36 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
             }
         }
 
-        // Top-Right: Map Style Pill (Persian Night / Dark HD / Day HD)
-        val layerLabel = when (mapLayerMode) {
-            0 -> "نقشه فارسی شب"
-            1 -> "تاریک HD"
-            else -> "روز روشن HD"
+        // Top-Right: Map Style Selector Button + 3D Buildings Quick Badge (Crisp Persian RTL!)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DashPill(
+                    text = state.navMapStyle.labelFa
+                        .replace("CARTO", "\u2066CARTO\u2069")
+                        .replace("OLED", "\u2066OLED\u2069")
+                        .replace("HD", "\u2066HD\u2069") + " ▾",
+                    icon = Icons.Rounded.Layers,
+                    backgroundColor = if (stylePickerOpen) p.cool else p.card.copy(alpha = 0.93f),
+                    foregroundColor = if (stylePickerOpen) Color.Black else p.cool,
+                    borderColor = p.cool.copy(alpha = 0.45f),
+                    onClick = { stylePickerOpen = !stylePickerOpen }
+                )
+                if (use3dVectorEngine) {
+                    DashPill(
+                        text = if (state.nav3dBuildingsEnabled) "ساختمان \u20663D\u2069 ✓" else "ساختمان \u20663D\u2069",
+                        icon = Icons.Rounded.Apartment,
+                        backgroundColor = if (state.nav3dBuildingsEnabled) p.accSoft else p.card.copy(alpha = 0.90f),
+                        foregroundColor = if (state.nav3dBuildingsEnabled) p.acc else p.tx2,
+                        borderColor = if (state.nav3dBuildingsEnabled) p.acc.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.1f),
+                        onClick = { vm.toggle3dBuildings() }
+                    )
+                }
+            }
         }
-        DashPill(
-            text = layerLabel,
-            icon = Icons.Rounded.Layers,
-            backgroundColor = p.card.copy(alpha = 0.92f),
-            foregroundColor = p.cool,
-            borderColor = p.cool.copy(alpha = 0.35f),
-            onClick = { mapLayerMode = (mapLayerMode + 1) % 3 },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 14.dp)
-        )
 
         // Bottom-Left: Crisp Automotive Speed + GPS Telemetry Pod
         DashCard(
@@ -665,8 +546,10 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                 }
                 Column {
                     Text(
-                        text = if (route?.simulationActive == true) "SIM DRIVE" else if (state.gps.hasFix) "GPS LOCK · ${state.gps.satellites}" else "GPS READY",
-                        color = if (route?.simulationActive == true) p.warn else if (state.gps.hasFix) p.acc else p.tx2,
+                        text = if (route?.simulationActive == true) "SIM DRIVE"
+                        else if (use3dVectorEngine) "3D GL · ${if (state.gps.hasFix) "GPS" else "READY"}"
+                        else if (state.gps.hasFix) "GPS LOCK · ${state.gps.satellites}" else "2D HD READY",
+                        color = if (route?.simulationActive == true) p.warn else p.acc,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -705,21 +588,758 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
             }
         }
 
-        // Right-Edge Floating Automotive Controls (Heading/North, GPX Record, +/- Zoom, Recenter)
+        // Right-Edge Floating Automotive Controls (3D Tilt, Heading/North, Overview, GPX, +/- Zoom, Recenter)
         Column(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            if (use3dVectorEngine) {
+                MapFab(
+                    icon = Icons.Rounded.ViewInAr,
+                    active = state.map3dTilt,
+                    onClick = { vm.toggleMap3dTilt(); followVehicle = true }
+                )
+            }
             MapFab(icon = Icons.Rounded.Explore, active = state.mapHeadingUp, onClick = { vm.toggleMapHeadingUp(); followVehicle = true })
+            if (route != null) {
+                MapFab(
+                    icon = Icons.Rounded.Map,
+                    active = !followVehicle,
+                    onClick = { followVehicle = false; overviewTrigger++ }
+                )
+            }
             MapFab(
                 icon = if (state.recordingTrail) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
                 active = state.recordingTrail,
                 danger = state.recordingTrail,
                 onClick = { vm.toggleTrailRecording() }
             )
-            MapFab(icon = Icons.Rounded.Add, onClick = { vm.setMapZoom(state.mapZoom + 1.0); mapView.controller.zoomIn() })
-            MapFab(icon = Icons.Rounded.Remove, onClick = { vm.setMapZoom(state.mapZoom - 1.0); mapView.controller.zoomOut() })
-            MapFab(icon = Icons.Rounded.MyLocation, active = followVehicle, onClick = { followVehicle = true; vm.setMapZoom(16.0) })
+            MapFab(icon = Icons.Rounded.Add, onClick = { vm.setMapZoom(state.mapZoom + 1.0) })
+            MapFab(icon = Icons.Rounded.Remove, onClick = { vm.setMapZoom(state.mapZoom - 1.0) })
+            MapFab(icon = Icons.Rounded.MyLocation, active = followVehicle, onClick = { followVehicle = true; vm.setMapZoom(if (use3dVectorEngine) 17.0 else 16.0) })
+        }
+
+        // Floating 7-Map Style Picker Drawer (rendered cleanly above map & clear of right-edge FAB rail!)
+        if (stylePickerOpen) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                DashCard(
+                    radius = 22.dp,
+                    backgroundColor = p.card.copy(alpha = 0.97f),
+                    borderColor = p.cool.copy(alpha = 0.5f),
+                    topAccentBar = p.cool,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 96.dp, end = 68.dp)
+                        .width(348.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(410.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("انتخاب نوع نقشه و نمای سه‌بعدی", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                            Icon(
+                                Icons.Rounded.Close,
+                                null,
+                                tint = p.tx2,
+                                modifier = Modifier.size(20.dp).clickable { stylePickerOpen = false }
+                            )
+                        }
+
+                        if (!supportsGlEs3) {
+                            Text(
+                                "توجه: گرافیک این دستگاه OpenGL ES 2.0 است؛ برای جلوگیری از کرش، نقشه‌های ۲بعدی آفلاین فعال می‌شوند (روی گوشی‌ها و مانیتورهای جدید، ۵ نقشه سه‌بعدی ساختمان‌ها با ۶۰ فریم فعال است).",
+                                color = p.warn,
+                                fontSize = 10.sp
+                            )
+                        }
+
+                        Text("نقشه‌های سه‌بعدی با نمای ساختمان‌ها (\u20663D Vector GL\u2069)", color = p.acc, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        NavMapStyle.entries.filter { it.is3dVector }.forEach { st ->
+                            MapStyleOptionRow(
+                                style = st,
+                                selected = state.navMapStyle == st,
+                                enabled = supportsGlEs3,
+                                onClick = {
+                                    vm.setNavMapStyle(st)
+                                    stylePickerOpen = false
+                                }
+                            )
+                        }
+
+                        Spacer(Modifier.height(2.dp))
+                        Text("نقشه‌های دوبعدی فارسی با کش آفلاین (\u20662D HD\u2069)", color = p.cool, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        NavMapStyle.entries.filter { !it.is3dVector }.forEach { st ->
+                            MapStyleOptionRow(
+                                style = st,
+                                selected = state.navMapStyle == st,
+                                enabled = true,
+                                onClick = {
+                                    vm.setNavMapStyle(st)
+                                    stylePickerOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Hardware-Accelerated 60 FPS MapLibre Native 3D Vector Navigation Surface:
+ * - REAL 3D Extruded Buildings (`FillExtrusionLayer` on CARTO `protomaps/buildings` & OpenFreeMap `openmaptiles/building`)
+ * - 58° Tilted 3D Chase-Cam with dynamic forward look-ahead so upcoming turns & 3D buildings fill 70% of the screen
+ * - Glowing dual-layer 3D route ribbons + alternative route lines + map-projected emerald vehicle chevron
+ */
+@Composable
+private fun MapLibre3DNavigationView(
+    styleChoice: NavMapStyle,
+    cartoKey: String,
+    buildings3dEnabled: Boolean,
+    tilt3d: Boolean,
+    headingUp: Boolean,
+    mapZoom: Double,
+    followVehicle: Boolean,
+    overviewTrigger: Int,
+    pinTapMode: Boolean,
+    carLat: Double,
+    carLon: Double,
+    carBearing: Float,
+    speedKmh: Float,
+    route: RouteSummary?,
+    onManualPan: () -> Unit,
+    onPickDestination: (Double, Double, String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val vehicleBitmap = remember { createVehicleArrowBitmap() }
+    val destBitmap = remember { createDestPinBitmap() }
+
+    val styleUrl = remember(styleChoice, cartoKey) {
+        when (styleChoice) {
+            NavMapStyle.CARTO_DARK_3D ->
+                if (cartoKey.isNotBlank()) "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json?key=$cartoKey"
+                else "https://tiles.openfreemap.org/styles/fiord"
+            NavMapStyle.CARTO_VOYAGER_3D ->
+                if (cartoKey.isNotBlank()) "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json?key=$cartoKey"
+                else "https://tiles.openfreemap.org/styles/liberty"
+            NavMapStyle.OFM_FIORD_3D -> "https://tiles.openfreemap.org/styles/fiord"
+            NavMapStyle.OFM_LIBERTY_3D -> "https://tiles.openfreemap.org/styles/liberty"
+            NavMapStyle.OFM_DARK_3D -> "https://tiles.openfreemap.org/styles/dark"
+            else -> "https://tiles.openfreemap.org/styles/fiord"
+        }
+    }
+
+    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var styleReadyVersion by remember { mutableIntStateOf(0) }
+    val latestPinTap = remember { mutableStateOf(pinTapMode) }
+    latestPinTap.value = pinTapMode
+
+    val mapView = remember {
+        runCatching { MapLibre.getInstance(context.applicationContext) }
+        val opts = MapLibreMapOptions.createFromAttributes(context).apply {
+            textureMode(true)
+        }
+        MapLibreMapView(context, opts).apply {
+            onCreate(null)
+            getMapAsync { mlMap ->
+                mlMap.uiSettings.apply {
+                    isCompassEnabled = false
+                    isLogoEnabled = false
+                    isAttributionEnabled = false
+                    isTiltGesturesEnabled = true
+                    isRotateGesturesEnabled = true
+                }
+                mlMap.addOnMapLongClickListener { pt ->
+                    onPickDestination(pt.latitude, pt.longitude, "مقصد انتخابی روی نقشه ۳بعدی")
+                    true
+                }
+                mlMap.addOnMapClickListener { pt ->
+                    if (latestPinTap.value) {
+                        onPickDestination(pt.latitude, pt.longitude, "مقصد پین‌شده روی نقشه")
+                        true
+                    } else false
+                }
+                mlMap.addOnMoveListener(object : MapLibreMap.OnMoveListener {
+                    override fun onMoveBegin(detector: MoveGestureDetector) { onManualPan() }
+                    override fun onMove(detector: MoveGestureDetector) {}
+                    override fun onMoveEnd(detector: MoveGestureDetector) {}
+                })
+                mapRef = mlMap
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            runCatching {
+                when (event) {
+                    Lifecycle.Event.ON_START -> mapView.onStart()
+                    Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                    Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                    Lifecycle.Event.ON_STOP -> mapView.onStop()
+                    else -> {}
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        runCatching {
+            mapView.onStart()
+            mapView.onResume()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching {
+                mapView.onPause()
+                mapView.onStop()
+                mapView.onDestroy()
+            }
+        }
+    }
+
+    // Load vector style & inject REAL 3D extruded buildings + glowing route & vehicle layers cleanly
+    LaunchedEffect(mapRef, styleUrl) {
+        val mlMap = mapRef ?: return@LaunchedEffect
+        runCatching {
+            mlMap.setStyle(Style.Builder().fromUri(styleUrl)) { loadedStyle ->
+                runCatching {
+                    inject3dBuildingsAndNavigationLayers(
+                        style = loadedStyle,
+                        styleChoice = styleChoice,
+                        buildingsEnabled = buildings3dEnabled,
+                        vehicleBitmap = vehicleBitmap,
+                        destBitmap = destBitmap
+                    )
+                    styleReadyVersion++
+                }
+            }
+        }
+    }
+
+    // Live toggle 3D building extrusion visibility without reloading the whole map style!
+    LaunchedEffect(mapRef, buildings3dEnabled, styleReadyVersion) {
+        val style = mapRef?.style ?: return@LaunchedEffect
+        if (!style.isFullyLoaded) return@LaunchedEffect
+        runCatching {
+            val opacity = if (buildings3dEnabled) 0.88f else 0f
+            (style.getLayer("arsin-3d-buildings") as? FillExtrusionLayer)?.setProperties(
+                PropertyFactory.fillExtrusionOpacity(opacity)
+            )
+            (style.getLayer("building-3d") as? FillExtrusionLayer)?.setProperties(
+                PropertyFactory.fillExtrusionOpacity(opacity)
+            )
+        }
+    }
+
+    // Update GeoJSON sources for active route, alternative route, destination pin & road-snapped vehicle chevron
+    LaunchedEffect(mapRef, styleReadyVersion, route?.coordinates, route?.altCoordinates, carLat, carLon, carBearing) {
+        val mlMap = mapRef ?: return@LaunchedEffect
+        val style = mlMap.style ?: return@LaunchedEffect
+        if (!style.isFullyLoaded) return@LaunchedEffect
+        runCatching {
+            val mainCoords = route?.coordinates.orEmpty()
+            val altCoords = route?.altCoordinates.orEmpty()
+            style.getSourceAs<GeoJsonSource>("arsin-main-route-src")
+                ?.setGeoJson(
+                    if (mainCoords.size >= 2) org.maplibre.geojson.FeatureCollection.fromFeature(
+                        org.maplibre.geojson.Feature.fromGeometry(
+                            org.maplibre.geojson.LineString.fromLngLats(
+                                mainCoords.map { org.maplibre.geojson.Point.fromLngLat(it.second, it.first) }
+                            )
+                        )
+                    ) else org.maplibre.geojson.FeatureCollection.fromFeatures(emptyList())
+                )
+            style.getSourceAs<GeoJsonSource>("arsin-alt-route-src")
+                ?.setGeoJson(
+                    if (altCoords.size >= 2) org.maplibre.geojson.FeatureCollection.fromFeature(
+                        org.maplibre.geojson.Feature.fromGeometry(
+                            org.maplibre.geojson.LineString.fromLngLats(
+                                altCoords.map { org.maplibre.geojson.Point.fromLngLat(it.second, it.first) }
+                            )
+                        )
+                    ) else org.maplibre.geojson.FeatureCollection.fromFeatures(emptyList())
+                )
+
+            val destPt = mainCoords.lastOrNull()
+            style.getSourceAs<GeoJsonSource>("arsin-dest-src")?.setGeoJson(
+                if (destPt != null) org.maplibre.geojson.FeatureCollection.fromFeature(
+                    org.maplibre.geojson.Feature.fromGeometry(
+                        org.maplibre.geojson.Point.fromLngLat(destPt.second, destPt.first)
+                    )
+                ) else org.maplibre.geojson.FeatureCollection.fromFeatures(emptyList())
+            )
+            val vehFeat = org.maplibre.geojson.Feature.fromGeometry(
+                org.maplibre.geojson.Point.fromLngLat(carLon, carLat)
+            ).apply { addNumberProperty("bearing", carBearing) }
+            style.getSourceAs<GeoJsonSource>("arsin-vehicle-src")
+                ?.setGeoJson(org.maplibre.geojson.FeatureCollection.fromFeature(vehFeat))
+        }
+    }
+
+    // Smooth 3D Chase-Cam camera tracking (58° tilt + dynamic speed zoom + forward look-ahead!)
+    LaunchedEffect(mapRef, styleReadyVersion, carLat, carLon, carBearing, tilt3d, headingUp, mapZoom, followVehicle, route != null) {
+        val mlMap = mapRef ?: return@LaunchedEffect
+        if (!followVehicle) return@LaunchedEffect
+        runCatching {
+            val targetZoom = when {
+                route != null && speedKmh > 85f -> minOf(mapZoom, 15.6)
+                route != null && tilt3d -> maxOf(mapZoom, 17.0)
+                else -> mapZoom
+            }
+            val (camLat, camLon) = if (tilt3d && headingUp && route != null) {
+                NavigationMath.offsetCoordinate(carLat, carLon, carBearing, 72.0)
+            } else {
+                carLat to carLon
+            }
+            val pos = CameraPosition.Builder()
+                .target(LatLng(camLat, camLon))
+                .zoom(targetZoom)
+                .tilt(if (tilt3d) (if (route != null) 58.0 else 48.0) else 0.0)
+                .bearing(if (headingUp) carBearing.toDouble() else 0.0)
+                .build()
+            mlMap.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 360)
+        }
+    }
+
+    // 1-tap Route Overview framing entire route bounding box cleanly!
+    LaunchedEffect(overviewTrigger) {
+        if (overviewTrigger <= 0) return@LaunchedEffect
+        val mlMap = mapRef ?: return@LaunchedEffect
+        val pts = route?.coordinates ?: return@LaunchedEffect
+        if (pts.size < 2) return@LaunchedEffect
+        runCatching {
+            val b = LatLngBounds.Builder()
+            pts.forEach { b.include(LatLng(it.first, it.second)) }
+            mlMap.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 140, 120, 140, 140), 550)
+        }
+    }
+
+    AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+}
+
+private fun inject3dBuildingsAndNavigationLayers(
+    style: Style,
+    styleChoice: NavMapStyle,
+    buildingsEnabled: Boolean,
+    vehicleBitmap: Bitmap,
+    destBitmap: Bitmap
+) {
+    val sourceIds = style.sources.map { it.id }.toSet()
+    val firstSymbolId = style.layers.firstOrNull { it is SymbolLayer }?.id
+    val buildingOpacity = if (buildingsEnabled) 0.88f else 0f
+
+    // 1. REAL 3D Extruded Buildings Layer (auto-detects CARTO Protomaps vs OpenFreeMap OpenMapTiles!)
+    val existingLiberty3d = style.getLayer("building-3d") as? FillExtrusionLayer
+    if (existingLiberty3d != null) {
+        existingLiberty3d.setProperties(
+            PropertyFactory.fillExtrusionOpacity(buildingOpacity),
+            PropertyFactory.fillExtrusionVerticalGradient(true)
+        )
+    } else if (style.getLayer("arsin-3d-buildings") == null) {
+        val buildingSpec = when {
+            "protomaps" in sourceIds -> arrayOf("protomaps", "buildings", "height", "min_height")
+            "openmaptiles" in sourceIds -> arrayOf("openmaptiles", "building", "render_height", "render_min_height")
+            else -> null
+        }
+        if (buildingSpec != null) {
+            val srcId = buildingSpec[0]
+            val srcLayer = buildingSpec[1]
+            val heightProp = buildingSpec[2]
+            val minHeightProp = buildingSpec[3]
+            val heightExpr = Expression.toNumber(Expression.coalesce(Expression.get(heightProp), Expression.literal(13f)))
+            val baseExpr = Expression.toNumber(Expression.coalesce(Expression.get(minHeightProp), Expression.literal(0f)))
+            val colorExpr = when (styleChoice) {
+                NavMapStyle.CARTO_DARK_3D -> Expression.interpolate(
+                    Expression.linear(), heightExpr,
+                    Expression.stop(0f, Expression.color(0xFF192334.toInt())),
+                    Expression.stop(25f, Expression.color(0xFF25354C.toInt())),
+                    Expression.stop(75f, Expression.color(0xFF395274.toInt()))
+                )
+                NavMapStyle.OFM_FIORD_3D -> Expression.interpolate(
+                    Expression.linear(), heightExpr,
+                    Expression.stop(0f, Expression.color(0xFF22334D.toInt())),
+                    Expression.stop(25f, Expression.color(0xFF2F476B.toInt())),
+                    Expression.stop(75f, Expression.color(0xFF476999.toInt()))
+                )
+                NavMapStyle.OFM_DARK_3D -> Expression.interpolate(
+                    Expression.linear(), heightExpr,
+                    Expression.stop(0f, Expression.color(0xFF181D26.toInt())),
+                    Expression.stop(25f, Expression.color(0xFF262F3E.toInt())),
+                    Expression.stop(75f, Expression.color(0xFF3B4961.toInt()))
+                )
+                else -> Expression.interpolate(
+                    Expression.linear(), heightExpr,
+                    Expression.stop(0f, Expression.color(0xFFD2DAE3.toInt())),
+                    Expression.stop(25f, Expression.color(0xFFE1E8F0.toInt())),
+                    Expression.stop(75f, Expression.color(0xFFF3F6FA.toInt()))
+                )
+            }
+
+            val extrudeLayer = FillExtrusionLayer("arsin-3d-buildings", srcId).apply {
+                sourceLayer = srcLayer
+                minZoom = 13.5f
+                setProperties(
+                    PropertyFactory.fillExtrusionColor(colorExpr),
+                    PropertyFactory.fillExtrusionHeight(heightExpr),
+                    PropertyFactory.fillExtrusionBase(baseExpr),
+                    PropertyFactory.fillExtrusionOpacity(buildingOpacity),
+                    PropertyFactory.fillExtrusionVerticalGradient(true)
+                )
+            }
+            if (firstSymbolId != null) {
+                style.addLayerBelow(extrudeLayer, firstSymbolId)
+            } else {
+                style.addLayer(extrudeLayer)
+            }
+        }
+    }
+
+    // 2. Alternative Route Source + Dashed Slate Layer
+    val emptyFc = """{"type":"FeatureCollection","features":[]}"""
+    if (style.getSource("arsin-alt-route-src") == null) style.addSource(GeoJsonSource("arsin-alt-route-src", emptyFc))
+    if (style.getLayer("arsin-alt-route-layer") == null) {
+        style.addLayer(
+            LineLayer("arsin-alt-route-layer", "arsin-alt-route-src").withProperties(
+                PropertyFactory.lineColor(0xFF64748B.toInt()),
+                PropertyFactory.lineWidth(6.5f),
+                PropertyFactory.lineOpacity(0.75f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+    }
+
+    // 3. Main Active OSRM Route (Dual-Layer Neon Halo + Bright Cyan Core)
+    if (style.getSource("arsin-main-route-src") == null) style.addSource(GeoJsonSource("arsin-main-route-src", emptyFc))
+    if (style.getLayer("arsin-main-route-halo") == null) {
+        style.addLayer(
+            LineLayer("arsin-main-route-halo", "arsin-main-route-src").withProperties(
+                PropertyFactory.lineColor(0xFF0284C7.toInt()),
+                PropertyFactory.lineWidth(19f),
+                PropertyFactory.lineOpacity(0.45f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+    }
+    if (style.getLayer("arsin-main-route-core") == null) {
+        style.addLayer(
+            LineLayer("arsin-main-route-core", "arsin-main-route-src").withProperties(
+                PropertyFactory.lineColor(0xFF38E8FF.toInt()),
+                PropertyFactory.lineWidth(8.5f),
+                PropertyFactory.lineOpacity(0.98f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+    }
+
+    // 4. Destination Beacon (SymbolLayer with vector pin bitmap — zero CircleLayer GL2Encoder crash!)
+    style.addImage("arsin-dest-pin", destBitmap)
+    if (style.getSource("arsin-dest-src") == null) style.addSource(GeoJsonSource("arsin-dest-src", emptyFc))
+    if (style.getLayer("arsin-dest-layer") == null) {
+        style.addLayer(
+            SymbolLayer("arsin-dest-layer", "arsin-dest-src").withProperties(
+                PropertyFactory.iconImage("arsin-dest-pin"),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconSize(1.0f)
+            )
+        )
+    }
+
+    // 5. Road-Projected 3D Vehicle Chevron
+    style.addImage("arsin-vehicle-chevron", vehicleBitmap)
+    if (style.getSource("arsin-vehicle-src") == null) style.addSource(GeoJsonSource("arsin-vehicle-src", emptyFc))
+    if (style.getLayer("arsin-vehicle-layer") == null) {
+        style.addLayer(
+            SymbolLayer("arsin-vehicle-layer", "arsin-vehicle-src").withProperties(
+                PropertyFactory.iconImage("arsin-vehicle-chevron"),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconSize(1.05f),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconRotate(Expression.get("bearing"))
+            )
+        )
+    }
+}
+
+/**
+ * Offline-Cached 2D HD Map Engine (OSMDroid — 128 MB SQLite cache, Persian street labels & CARTO @2x with API key,
+ * guaranteed zero-crash even on legacy OpenGL ES 2.0 Android 8 head units).
+ */
+@Composable
+private fun OsmDroid2DNavigationView(
+    styleChoice: NavMapStyle,
+    cartoKey: String,
+    headingUp: Boolean,
+    mapZoom: Double,
+    followVehicle: Boolean,
+    overviewTrigger: Int,
+    pinTapMode: Boolean,
+    carLat: Double,
+    carLon: Double,
+    carBearing: Float,
+    speedKmh: Float,
+    route: RouteSummary?,
+    onPickDestination: (Double, Double, String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val cartoSuffix = remember(cartoKey) {
+        if (cartoKey.isNotBlank()) "@2x.png?key=$cartoKey" else "@2x.png"
+    }
+    val cartoDayHd = remember(cartoSuffix) {
+        object : OnlineTileSourceBase(
+            "CartoVoyagerHD_v2", 2, 19, 512, "@2x.png",
+            arrayOf(
+                "https://basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://b.basemaps.cartocdn.com/rastertiles/voyager/"
+            )
+        ) {
+            override fun getTileURLString(pMapTileIndex: Long): String =
+                "$baseUrl${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}$cartoSuffix"
+        }
+    }
+
+    val midnightNightFilter = remember {
+        val desat = ColorMatrix().apply { setSaturation(0.22f) }
+        val invertDark = ColorMatrix(
+            floatArrayOf(
+                -0.88f, 0f, 0f, 0f, 224f,
+                0f, -0.87f, 0f, 0f, 228f,
+                0f, 0f, -0.84f, 0f, 236f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        invertDark.preConcat(desat)
+        ColorMatrixColorFilter(invertDark)
+    }
+
+    val vehicleDrawable = remember(context) { BitmapDrawable(context.resources, createVehicleArrowBitmap()) }
+    val destDrawable = remember(context) { BitmapDrawable(context.resources, createDestPinBitmap()) }
+    val latestPinTap = remember { mutableStateOf(pinTapMode) }
+    latestPinTap.value = pinTapMode
+
+    val mapView = remember {
+        OsmMapView(context).apply {
+            setMultiTouchControls(true)
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            isTilesScaledToDpi = true
+            minZoomLevel = 4.0
+            maxZoomLevel = 19.5
+            controller.setZoom(mapZoom)
+            controller.setCenter(GeoPoint(carLat, carLon))
+        }
+    }
+
+    val altRouteLine = remember(mapView) {
+        Polyline(mapView).apply {
+            outlinePaint.color = 0x9964748B.toInt()
+            outlinePaint.strokeWidth = 9f
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+        }
+    }
+    val mainRouteHalo = remember(mapView) {
+        Polyline(mapView).apply {
+            outlinePaint.color = 0x660284C7
+            outlinePaint.strokeWidth = 22f
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+        }
+    }
+    val mainRouteCore = remember(mapView) {
+        Polyline(mapView).apply {
+            outlinePaint.color = 0xFF38E8FF.toInt()
+            outlinePaint.strokeWidth = 10f
+            outlinePaint.strokeCap = Paint.Cap.ROUND
+            outlinePaint.strokeJoin = Paint.Join.ROUND
+        }
+    }
+    val destMarker = remember(mapView) {
+        Marker(mapView).apply {
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            icon = destDrawable
+            isEnabled = false
+        }
+    }
+    val vehicleMarker = remember(mapView) {
+        Marker(mapView).apply {
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            icon = vehicleDrawable
+            isFlat = false
+        }
+    }
+
+    DisposableEffect(mapView) {
+        val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
+            override fun singleTapConfirmedHelper(pt: GeoPoint): Boolean {
+                if (latestPinTap.value) {
+                    onPickDestination(pt.latitude, pt.longitude, "مقصد پین‌شده روی نقشه")
+                    return true
+                }
+                return false
+            }
+
+            override fun longPressHelper(pt: GeoPoint): Boolean {
+                onPickDestination(pt.latitude, pt.longitude, "مقصد انتخابی روی نقشه")
+                return true
+            }
+        })
+        mapView.overlays.clear()
+        mapView.overlays.add(eventsOverlay)
+        mapView.overlays.add(altRouteLine)
+        mapView.overlays.add(mainRouteHalo)
+        mapView.overlays.add(mainRouteCore)
+        mapView.overlays.add(destMarker)
+        mapView.overlays.add(vehicleMarker)
+        mapView.addMapListener(object : MapListener {
+            override fun onScroll(event: ScrollEvent?): Boolean = false
+            override fun onZoom(event: ZoomEvent?): Boolean = false
+        })
+        onDispose { runCatching { mapView.onDetach() } }
+    }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> runCatching { mapView.onResume() }
+                Lifecycle.Event.ON_PAUSE -> runCatching { mapView.onPause() }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        runCatching { mapView.onResume() }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { mapView.onPause() }
+        }
+    }
+
+    LaunchedEffect(styleChoice, cartoDayHd) {
+        if (styleChoice == NavMapStyle.CARTO_DAY_2D || !styleChoice.isDark) {
+            mapView.setTileSource(cartoDayHd)
+            mapView.overlayManager.tilesOverlay.setColorFilter(null)
+        } else {
+            mapView.setTileSource(TileSourceFactory.MAPNIK)
+            mapView.overlayManager.tilesOverlay.setColorFilter(midnightNightFilter)
+        }
+        mapView.invalidate()
+    }
+
+    LaunchedEffect(route?.coordinates, route?.altCoordinates, carLat, carLon, carBearing, headingUp, mapZoom, followVehicle) {
+        val mainPts = route?.coordinates?.map { GeoPoint(it.first, it.second) }.orEmpty()
+        val altPts = route?.altCoordinates?.map { GeoPoint(it.first, it.second) }.orEmpty()
+        mainRouteHalo.setPoints(mainPts)
+        mainRouteCore.setPoints(mainPts)
+        altRouteLine.setPoints(altPts)
+
+        val dest = mainPts.lastOrNull()
+        if (dest != null) {
+            destMarker.position = dest
+            destMarker.isEnabled = true
+        } else {
+            destMarker.isEnabled = false
+        }
+
+        val carPt = GeoPoint(carLat, carLon)
+        vehicleMarker.position = carPt
+        if (headingUp) {
+            vehicleMarker.isFlat = false
+            vehicleMarker.rotation = 0f
+        } else {
+            vehicleMarker.isFlat = true
+            vehicleMarker.rotation = -carBearing
+        }
+
+        if (followVehicle) {
+            val targetZoom = when {
+                route != null && speedKmh > 90f -> minOf(mapZoom, 15.0)
+                route != null -> maxOf(mapZoom, 16.0)
+                else -> mapZoom
+            }
+            mapView.mapOrientation = if (headingUp) -carBearing else 0f
+            mapView.controller.animateTo(carPt, targetZoom, 320L)
+        }
+        mapView.invalidate()
+    }
+
+    LaunchedEffect(overviewTrigger) {
+        if (overviewTrigger <= 0) return@LaunchedEffect
+        val pts = route?.coordinates?.map { GeoPoint(it.first, it.second) }.orEmpty()
+        if (pts.size >= 2) {
+            runCatching {
+                mapView.mapOrientation = 0f
+                mapView.zoomToBoundingBox(BoundingBox.fromGeoPointsSafe(pts), true, 120)
+            }
+        }
+    }
+
+    AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+}
+
+@Composable
+private fun MapStyleOptionRow(
+    style: NavMapStyle,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val p = LocalDashPalette.current
+    val bg = when {
+        selected -> p.accSoft
+        !enabled -> p.track.copy(alpha = 0.35f)
+        else -> p.track.copy(alpha = 0.78f)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(1.dp, if (selected) p.acc else Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = if (style.is3dVector) Icons.Rounded.Apartment else Icons.Rounded.Layers,
+            contentDescription = null,
+            tint = if (selected) p.acc else if (enabled) p.cool else p.tx2,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = style.labelFa,
+                color = if (enabled) p.tx else p.tx2,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold
+            )
+            Text(
+                text = style.subtitleFa,
+                color = p.tx2,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (selected) {
+            Icon(Icons.Rounded.CheckCircle, null, tint = p.acc, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -732,93 +1352,146 @@ private fun ActiveTurnByTurnCard(
     onToggleSteps: () -> Unit,
     onToggleVoice: () -> Unit,
     onToggleSim: () -> Unit,
+    onSelectAlternative: (Int) -> Unit,
     onEndRoute: () -> Unit
 ) {
     val p = LocalDashPalette.current
-    DashCard(
-        backgroundColor = Color(0xFF0E1D16),
-        borderColor = p.acc.copy(alpha = 0.85f),
-        topAccentBar = p.acc,
-        radius = 22.dp
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(p.acc),
-                    contentAlignment = Alignment.Center
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        DashCard(
+            backgroundColor = Color(0xFF0E1D16),
+            borderColor = p.acc.copy(alpha = 0.85f),
+            topAccentBar = p.acc,
+            radius = 22.dp
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = maneuverIcon(route.nextManeuverType, route.nextManeuverModifier),
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(34.dp)
-                    )
+                    Box(
+                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(p.acc),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = maneuverIcon(route.nextManeuverType, route.nextManeuverModifier),
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "\u2066${formatMetersShort(route.nextDistMeters)}\u2069",
+                            style = tabularNumberStyle(26f, FontWeight.ExtraBold, p.acc)
+                        )
+                        Text(
+                            text = route.nextManeuverFa.ifBlank { route.nextManeuver },
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "\u2066${formatMetersShort(route.nextDistMeters)}\u2069",
-                        style = tabularNumberStyle(26f, FontWeight.ExtraBold, p.acc)
-                    )
-                    Text(
-                        text = route.nextManeuverFa.ifBlank { route.nextManeuver },
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+
+                // "Then Turn" Preview Strip (just like Google Maps / Neshan!)
+                if (route.thenManeuverFa.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF08120E))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("بعدش:", color = p.cool, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        Icon(
+                            maneuverIcon(route.thenManeuverType, route.thenManeuverModifier),
+                            null,
+                            tint = p.cool,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = route.thenManeuverFa,
+                            color = Color(0xFFD1E5DA),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
-            }
 
-            if (route.offRouteMeters > 45f && !route.simulationActive) {
-                Text("خروج از مسیر تشخیص داده شد — در حال محاسبه مسیر جایگزین...", color = p.warn, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
+                if (route.offRouteMeters > 45f && !route.simulationActive) {
+                    Text("خروج از مسیر تشخیص داده شد — در حال محاسبه مسیر جایگزین...", color = p.warn, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DashPill(
-                    text = if (route.simulationActive) "توقف شبیه‌ساز" else "تست حرکت",
-                    icon = if (route.simulationActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    backgroundColor = if (route.simulationActive) p.warn else p.accSoft,
-                    foregroundColor = if (route.simulationActive) Color.Black else p.acc,
-                    onClick = onToggleSim
-                )
-                DashPill(
-                    text = "مراحل (${route.steps.size})",
-                    icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                    backgroundColor = if (stepsOpen) p.cool else p.track,
-                    foregroundColor = if (stepsOpen) Color.Black else p.tx,
-                    onClick = onToggleSteps
-                )
-                Box(
-                    modifier = Modifier.size(32.dp).clip(CircleShape).background(p.track).clickable { onToggleVoice() },
-                    contentAlignment = Alignment.Center
+                // Multi-Route Alternatives Selector Strip (when OSRM provides 2–3 route options!)
+                if (route.alternatives.size > 1) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(route.alternatives) { alt ->
+                            val isSel = alt.index == route.selectedAlternativeIndex
+                            DashPill(
+                                text = "${if (alt.index == 0) "سریع‌ترین" else "مسیر ${alt.index + 1}"} · \u2066${alt.etaMinutes}m / ${"%.1f".format(alt.distanceKm)}km\u2069",
+                                backgroundColor = if (isSel) p.cool else Color(0xFF13261D),
+                                foregroundColor = if (isSel) Color.Black else Color(0xFFB8D3C6),
+                                onClick = { onSelectAlternative(alt.index) }
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        if (voiceMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        null,
-                        tint = if (voiceMuted) p.heat else p.acc,
-                        modifier = Modifier.size(18.dp)
+                    DashPill(
+                        text = if (route.simulationActive) "توقف شبیه‌ساز" else "تست حرکت",
+                        icon = if (route.simulationActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        backgroundColor = if (route.simulationActive) p.warn else p.accSoft,
+                        foregroundColor = if (route.simulationActive) Color.Black else p.acc,
+                        onClick = onToggleSim
+                    )
+                    DashPill(
+                        text = "مراحل (${route.steps.size})",
+                        icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                        backgroundColor = if (stepsOpen) p.cool else p.track,
+                        foregroundColor = if (stepsOpen) Color.Black else p.tx,
+                        onClick = onToggleSteps
+                    )
+                    Box(
+                        modifier = Modifier.size(32.dp).clip(CircleShape).background(p.track).clickable { onToggleVoice() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (voiceMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            null,
+                            tint = if (voiceMuted) p.heat else p.acc,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    DashPill(
+                        text = "پایان",
+                        backgroundColor = p.heat.copy(alpha = 0.22f),
+                        foregroundColor = p.heat,
+                        onClick = onEndRoute
                     )
                 }
-                Spacer(Modifier.weight(1f))
-                DashPill(
-                    text = "پایان",
-                    backgroundColor = p.heat.copy(alpha = 0.22f),
-                    foregroundColor = p.heat,
-                    onClick = onEndRoute
-                )
             }
         }
     }
 }
+
+private fun isOpenGlEs3Supported(context: Context): Boolean = runCatching {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    (am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x30000
+}.getOrDefault(false)
 
 private fun maneuverIcon(type: String, modifier: String): ImageVector = when (type.lowercase()) {
     "arrive" -> Icons.Rounded.Flag
@@ -837,19 +1510,19 @@ private fun formatMetersShort(m: Int): String =
     if (m >= 1000) "${"%.1f".format(m / 1000f)} km" else "${(m / 10 * 10).coerceAtLeast(10)} m"
 
 private fun createVehicleArrowBitmap(): Bitmap {
-    val size = 56
+    val size = 60
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bmp)
     val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x557BC96A
         style = Paint.Style.FILL
     }
-    canvas.drawCircle(size / 2f, size / 2f, 25f, glowPaint)
+    canvas.drawCircle(size / 2f, size / 2f, 27f, glowPaint)
 
     val path = AndroidPath().apply {
         moveTo(size / 2f, 6f)
         lineTo(size - 10f, size - 9f)
-        lineTo(size / 2f, size - 18f)
+        lineTo(size / 2f, size - 19f)
         lineTo(10f, size - 9f)
         close()
     }

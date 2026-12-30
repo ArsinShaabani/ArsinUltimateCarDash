@@ -287,6 +287,30 @@ private fun CockpitAndStyleTab(state: DashUiState, vm: DashViewModel) {
             DashActionButton(label = tr("Save", "ذخیره"), accent = true, height = 46.dp, onClick = { vm.setVehicleName(vehicleNameInput); vm.showToast("Vehicle badge saved") })
         }
 
+        // CARTO Basemaps API Key (pre-configured via BuildConfig, optionally overridable at runtime)
+        var cartoKeyInput by remember(state.cartoApiKeyOverride) { mutableStateOf(state.cartoApiKeyOverride) }
+        val builtInActive = ir.arsin.ultimatecardash.BuildConfig.CARTO_BASEMAPS_KEY.isNotBlank()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = cartoKeyInput,
+                onValueChange = { cartoKeyInput = it },
+                label = {
+                    Text(
+                        text = if (builtInActive && cartoKeyInput.isBlank())
+                            tr("CARTO Map API Key (Built-in Active ✓ · Optional Override)", "کلید نقشه CARTO (کلید داخلی فعال ✓ · جایگزینی اختیاری)")
+                        else
+                            tr("CARTO Basemaps API Key", "کلید API نقشه CARTO HD"),
+                        color = if (builtInActive || cartoKeyInput.isNotBlank()) p.acc else p.tx2,
+                        fontSize = 11.sp
+                    )
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
+                modifier = Modifier.weight(1f)
+            )
+            DashActionButton(label = tr("Save", "ذخیره"), accent = true, height = 46.dp, onClick = { vm.setCartoApiKey(cartoKeyInput) })
+        }
+
         SettingSwitchRow(tr("OLED Night Theme (Pure Black)", "تم شب OLED (مشکی مطلق)"), state.darkTheme) { vm.setDarkTheme(it) }
         SettingSwitchRow(tr("Persian Language (فارسی)", "زبان فارسی (Persian / English)"), state.persian) { vm.setPersian(it) }
         SettingSwitchRow(tr("Metric Units (km/h, °C)", "واحد متریک (کیلومتر و سانتی‌گراد)"), state.metricUnits) { vm.setMetricUnits(it) }

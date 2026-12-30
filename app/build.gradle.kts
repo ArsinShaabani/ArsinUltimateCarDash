@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val localProps = Properties().apply {
+    val lpFile = rootProject.file("local.properties")
+    if (lpFile.exists()) lpFile.inputStream().use { load(it) }
+}
+val cartoApiKey: String = (
+    System.getenv("ARSIN_CARTO_API_KEY")
+        ?: localProps.getProperty("carto.api.key")
+        ?: ""
+).trim().replace("\"", "")
 
 android {
     namespace = "ir.arsin.ultimatecardash"
@@ -12,8 +24,10 @@ android {
         applicationId = "ir.arsin.ultimatecardash"
         minSdk = 26 // Android 8.0 Oreo — wide compatibility with Chinese aftermarket head units
         targetSdk = 35
-        versionCode = 300
-        versionName = "3.0.0"
+        versionCode = 310
+        versionName = "3.1.0"
+
+        buildConfigField("String", "CARTO_BASEMAPS_KEY", "\"$cartoApiKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -99,7 +113,10 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // OSMDroid Native Hardware-Accelerated Map Engine (zero native GL SIGSEGV on Android 8+ head units, offline SQLite cache, HD Dark & Persian OSM tiles!)
+    // Dual-Engine Automotive Navigation:
+    // 1. MapLibre Native GL 3D (60 FPS hardware vector maps + REAL 3D extruded buildings + CARTO Vector GL & OpenFreeMap Liberty 3D!)
+    // 2. OSMDroid HD (128 MB offline SQLite Persian street cache + guaranteed zero-crash fallback for legacy GLES 2.0 head units!)
+    implementation("org.maplibre.gl:android-sdk:11.12.0")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // Media3 ExoPlayer (hardware-accelerated music, video & live HLS/MP3 radio streams)

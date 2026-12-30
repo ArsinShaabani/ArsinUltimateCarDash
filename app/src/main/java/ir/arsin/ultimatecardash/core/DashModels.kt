@@ -758,6 +758,42 @@ data class RouteStep(
     val lon: Double
 )
 
+/**
+ * User-selectable Dual-Engine Automotive Map Styles:
+ * - 5 Hardware-Accelerated 3D Vector GL styles with REAL 3D Extruded Buildings (MapLibre GL)
+ * - 2 Ultra-Compatible Offline-Cached 2D HD styles (OSMDroid — zero GLES 3.0 dependency)
+ */
+enum class NavMapStyle(
+    val id: String,
+    val labelEn: String,
+    val labelFa: String,
+    val subtitleFa: String,
+    val is3dVector: Boolean,
+    val isDark: Boolean
+) {
+    CARTO_DARK_3D("carto_dark_3d", "CARTO Dark 3D", "سه‌بعدی شب CARTO", "برداری + ساختمان‌های سه‌بعدی (کلید API شما)", true, true),
+    CARTO_VOYAGER_3D("carto_voyager_3d", "CARTO Day 3D", "سه‌بعدی روز CARTO", "نمای روز رنگارنگ + ساختمان‌های سه‌بعدی", true, false),
+    OFM_FIORD_3D("ofm_fiord_3d", "MBUX Night 3D", "سه‌بعدی شب لوکس", "تم سرمه‌ای BMW/MBUX + ساختمان ۳بعدی رایگان", true, true),
+    OFM_LIBERTY_3D("ofm_liberty_3d", "Liberty City 3D", "سه‌بعدی شهر واقعی", "ساختمان‌های سه‌بعدی واقعی Liberty 3D", true, false),
+    OFM_DARK_3D("ofm_dark_3d", "OLED Black 3D", "سه‌بعدی مشکی OLED", "مشکی مطلق OLED + حجم ساختمان‌های سه‌بعدی", true, true),
+    OSM_PERSIAN_2D("osm_persian_2d", "Persian Night 2D", "دوبعدی فارسی شب", "نام کامل خیابان‌های فارسی + کش آفلاین ۱۲۸MB", false, true),
+    CARTO_DAY_2D("carto_day_2d", "CARTO Day 2D HD", "دوبعدی روز HD", "کارتو رتینا @2x + کش آفلاین ۱۲۸MB", false, false);
+
+    companion object {
+        fun fromId(id: String): NavMapStyle = entries.firstOrNull { it.id == id } ?: CARTO_DARK_3D
+    }
+}
+
+@Immutable
+data class RouteAlternative(
+    val index: Int,
+    val summaryLabel: String,
+    val distanceKm: Float,
+    val etaMinutes: Int,
+    val coordinates: List<Pair<Double, Double>>,
+    val steps: List<RouteStep>
+)
+
 @Immutable
 data class SavedPlace(
     val id: String,
@@ -776,10 +812,15 @@ data class RouteSummary(
     val nextManeuverFa: String = "",
     val nextManeuverType: String = "straight",
     val nextManeuverModifier: String = "straight",
+    val thenManeuverFa: String = "",
+    val thenManeuverType: String = "",
+    val thenManeuverModifier: String = "",
     val nextStreet: String,
     val nextDistMeters: Int,
     val coordinates: List<Pair<Double, Double>> = emptyList(),
     val altCoordinates: List<Pair<Double, Double>> = emptyList(),
+    val alternatives: List<RouteAlternative> = emptyList(),
+    val selectedAlternativeIndex: Int = 0,
     val steps: List<RouteStep> = emptyList(),
     val currentStepIndex: Int = 0,
     val remainingDistanceKm: Float = distanceKm,
@@ -1022,11 +1063,14 @@ data class DashUiState(
     val videos: List<MediaFileItem> = emptyList(),
     val activeVideoUri: String? = null,
     val videoFullscreen: Boolean = false,
-    val mapZoom: Double = 15.5,
+    val mapZoom: Double = 16.5,
     val mapHeadingUp: Boolean = true,
     val map3dTilt: Boolean = true,
+    val navMapStyle: NavMapStyle = NavMapStyle.CARTO_DARK_3D,
+    val nav3dBuildingsEnabled: Boolean = true,
     val mapStyleDarkAuto: Boolean = true,
     val offlineTilesPath: String = "",
+    val cartoApiKeyOverride: String = "",
     val searchResults: List<NavPlaceResult> = emptyList(),
     val activeRoute: RouteSummary? = null,
     val gpxTrails: List<GpxTrail> = emptyList(),

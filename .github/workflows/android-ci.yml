@@ -29,9 +29,13 @@ jobs:
           gradle-version: '8.9'
 
       - name: Run JVM Unit Tests
+        env:
+          ARSIN_CARTO_API_KEY: ${{ secrets.ARSIN_CARTO_API_KEY }}
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Split & Universal Release APKs (Android 8.0+ / API 26+)
+        env:
+          ARSIN_CARTO_API_KEY: ${{ secrets.ARSIN_CARTO_API_KEY }}
         run: ./gradlew assembleRelease --stacktrace
 
       - name: Rename APKs cleanly

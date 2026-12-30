@@ -1,6 +1,7 @@
 package ir.arsin.ultimatecardash.hardware
 
 import ir.arsin.ultimatecardash.core.NavPlaceResult
+import ir.arsin.ultimatecardash.core.RouteAlternative
 import ir.arsin.ultimatecardash.core.RouteStep
 import ir.arsin.ultimatecardash.core.RouteSummary
 import org.json.JSONArray
@@ -54,6 +55,23 @@ object NavigationMath {
         val y = sin(dLon) * cos(rLat2)
         val x = cos(rLat1) * sin(rLat2) - sin(rLat1) * cos(rLat2) * cos(dLon)
         return ((Math.toDegrees(atan2(y, x)) + 360.0) % 360.0).toFloat()
+    }
+
+    /**
+     * Offsets a GPS point forward along `bearingDeg` by `distanceMeters`.
+     * Used by the 3D Chase-Cam so the car sits in the lower third and 70% of the viewport shows upcoming streets & 3D buildings!
+     */
+    fun offsetCoordinate(lat: Double, lon: Double, bearingDeg: Float, distanceMeters: Double): Pair<Double, Double> {
+        val angDist = distanceMeters / EARTH_RADIUS_M
+        val brg = Math.toRadians(bearingDeg.toDouble())
+        val lat1 = Math.toRadians(lat)
+        val lon1 = Math.toRadians(lon)
+        val lat2 = kotlin.math.asin(sin(lat1) * cos(angDist) + cos(lat1) * sin(angDist) * cos(brg))
+        val lon2 = lon1 + atan2(
+            sin(brg) * sin(angDist) * cos(lat1),
+            cos(angDist) - sin(lat1) * sin(lat2)
+        )
+        return Math.toDegrees(lat2) to Math.toDegrees(lon2)
     }
 
     /**
@@ -265,23 +283,31 @@ object NavigationRemoteApi {
         fetchPhoton("http://127.0.0.1:2322/api?q=$enc&lat=$nearLat&lon=$nearLon&limit=8", nearLat, nearLon, 500)
             ?.takeIf { it.isNotEmpty() }?.let { return it }
 
-        // 2. Photon Komoot (fast global + Iranian Persian/English search biased to current GPS!)
-        fetchPhoton("https://photon.komoot.io/api/?q=$enc&lat=$nearLat&lon=$nearLon&limit=8", nearLat, nearLon, 4500)
-            ?.takeIf { it.isNotEmpty() }?.let { return it }
+        // 2. Combine Photon Komoot + GPS-biased Nominatim (fa,en) for superior Iranian/Persian & global place recall!
+        val merged = mutableListOf<NavPlaceResult>()
+        fetchPhoton("https://photon.komoot.io/api/?q=$enc&lat=$nearLat&lon=$nearLon&limit=8", nearLat, nearLon, 4000)
+            ?.let { merged.addAll(it) }
+        if (merged.size < 4) {
+            fetchNominatim(enc, nearLat, nearLon)?.let { merged.addAll(it) }
+        }
+        if (merged.isEmpty()) return emptyList()
 
-        // 3. OpenStreetMap Nominatim (rich Persian & address coverage)
-        fetchNominatim(enc, nearLat, nearLon)?.takeIf { it.isNotEmpty() }?.let { return it }
-
-        return emptyList()
+        // Deduplicate places within ~120 meters of each other and rank nearby matches first
+        val unique = mutableListOf<NavPlaceResult>()
+        for (cand in merged.sortedBy { it.distanceKm }) {
+            val dup = unique.any { NavigationMath.haversineMeters(it.lat, it.lon, cand.lat, cand.lon) < 120.0 }
+            if (!dup) unique += cand
+        }
+        return unique.take(8)
     }
 
-    /** Searches nearby automotive POI categories (fuel, parking, mechanic, hospital, cafe) via Nominatim bounded box! */
+    /** Searches nearby automotive POI categories (fuel, CNG, parking, mechanic, hospital, pharmacy, cafe) via Nominatim bounded box! */
     fun searchNearbyCategory(categoryQuery: String, nearLat: Double, nearLon: Double): List<NavPlaceResult> {
         val dLon = 0.09
         val dLat = 0.07
         val viewbox = "${nearLon - dLon},${nearLat + dLat},${nearLon + dLon},${nearLat - dLat}"
         val enc = URLEncoder.encode(categoryQuery, "UTF-8")
-        val url = "https://nominatim.openstreetmap.org/search?format=json&limit=8&bounded=1&viewbox=$viewbox&q=$enc"
+        val url = "https://nominatim.openstreetmap.org/search?format=json&limit=8&bounded=1&accept-language=fa,en&viewbox=$viewbox&q=$enc"
         val res = runCatching {
             val raw = httpGet(url, 5000)
             parseNominatimArray(raw, nearLat, nearLon)
@@ -290,7 +316,7 @@ object NavigationRemoteApi {
         return searchPlaces(categoryQuery, nearLat, nearLon)
     }
 
-    /** Fetches real road-following OSRM turn-by-turn route (with automatic mirror fallback). */
+    /** Fetches real road-following OSRM turn-by-turn route with up to 3 selectable alternatives (plus mirror fallback). */
     fun fetchRoadRoute(
         startLat: Double,
         startLon: Double,
@@ -299,8 +325,8 @@ object NavigationRemoteApi {
         destName: String
     ): RouteSummary? {
         val urls = listOf(
-            "https://router.project-osrm.org/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true&alternatives=true",
-            "https://routing.openstreetmap.de/routed-car/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true"
+            "https://router.project-osrm.org/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true&alternatives=3",
+            "https://routing.openstreetmap.de/routed-car/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true&alternatives=true"
         )
         for (url in urls) {
             val parsed = runCatching {
@@ -312,79 +338,121 @@ object NavigationRemoteApi {
         return null
     }
 
-    /** Pure JSON parser for OSRM route responses (unit-tested!). */
+    /** Pure JSON parser for OSRM multi-alternative route responses (unit-tested!). */
     fun parseOsrmRouteJson(rawJson: String, destName: String): RouteSummary? {
         val root = JSONObject(rawJson)
         if (root.optString("code") != "Ok") return null
         val routes = root.optJSONArray("routes") ?: return null
         if (routes.length() == 0) return null
 
-        val primary = routes.getJSONObject(0)
-        val distKm = (primary.optDouble("distance", 0.0) / 1000.0).toFloat()
-        val etaMin = (primary.optDouble("duration", 60.0) / 60.0).roundToInt().coerceAtLeast(1)
-
-        val coords = parseGeoJsonCoords(primary.getJSONObject("geometry").getJSONArray("coordinates"))
-        val altCoords = if (routes.length() > 1) {
-            parseGeoJsonCoords(routes.getJSONObject(1).getJSONObject("geometry").getJSONArray("coordinates"))
-        } else emptyList()
-
-        val steps = mutableListOf<RouteStep>()
-        val legs = primary.optJSONArray("legs")
-        if (legs != null && legs.length() > 0) {
-            val stepsArr = legs.getJSONObject(0).optJSONArray("steps")
-            if (stepsArr != null) {
-                for (i in 0 until stepsArr.length()) {
-                    val s = stepsArr.getJSONObject(i)
-                    val man = s.getJSONObject("maneuver")
-                    val type = man.optString("type", "continue")
-                    val mod = man.optString("modifier", "straight")
-                    val exit = man.optInt("exit", 0)
-                    val loc = man.getJSONArray("location")
-                    val sLon = loc.getDouble(0)
-                    val sLat = loc.getDouble(1)
-                    val street = s.optString("name", "").ifBlank { s.optString("ref", "") }
-                    steps += RouteStep(
-                        instructionEn = NavigationMath.formatManeuverEn(type, mod, street, exit),
-                        instructionFa = NavigationMath.formatManeuverFa(type, mod, street, exit),
-                        streetName = street.ifBlank { destName },
-                        maneuverType = type,
-                        maneuverModifier = mod,
-                        distanceMeters = s.optDouble("distance", 0.0).roundToInt(),
-                        durationSec = s.optDouble("duration", 0.0).roundToInt(),
-                        lat = sLat,
-                        lon = sLon
-                    )
-                }
+        val alts = mutableListOf<RouteAlternative>()
+        for (rIdx in 0 until minOf(routes.length(), 3)) {
+            val rObj = routes.getJSONObject(rIdx)
+            val distKm = (rObj.optDouble("distance", 0.0) / 1000.0).toFloat()
+            val etaMin = (rObj.optDouble("duration", 60.0) / 60.0).roundToInt().coerceAtLeast(1)
+            val coords = parseGeoJsonCoords(rObj.getJSONObject("geometry").getJSONArray("coordinates"))
+            val steps = parseOsrmSteps(rObj, destName)
+            val legs = rObj.optJSONArray("legs")
+            val legSummary = if (legs != null && legs.length() > 0) {
+                legs.getJSONObject(0).optString("summary", "").trim()
+            } else ""
+            val label = when {
+                rIdx == 0 && legSummary.isNotBlank() -> "سریع‌ترین · $legSummary"
+                rIdx == 0 -> "مسیر سریع‌ترین"
+                legSummary.isNotBlank() -> "مسیر ${rIdx + 1} · $legSummary"
+                else -> "مسیر جایگزین ${rIdx + 1}"
+            }
+            if (coords.size >= 2) {
+                alts += RouteAlternative(
+                    index = rIdx,
+                    summaryLabel = label,
+                    distanceKm = distKm,
+                    etaMinutes = etaMin,
+                    coordinates = coords,
+                    steps = steps
+                )
             }
         }
+        if (alts.isEmpty()) return null
+        return buildSummaryForAlternative(destName, alts, 0)
+    }
 
-        val nextStep = if (steps.size > 1) steps[1] else steps.firstOrNull()
-        val firstPt = coords.firstOrNull() ?: (0.0 to 0.0)
-        val initBrg = if (coords.size >= 2) {
-            NavigationMath.bearingDegrees(coords[0].first, coords[0].second, coords[1].first, coords[1].second)
+    fun buildSummaryForAlternative(
+        destName: String,
+        alternatives: List<RouteAlternative>,
+        selectedIndex: Int
+    ): RouteSummary {
+        val idx = selectedIndex.coerceIn(0, alternatives.lastIndex)
+        val chosen = alternatives[idx]
+        val altCoords = alternatives.firstOrNull { it.index != chosen.index }?.coordinates.orEmpty()
+        val steps = chosen.steps
+        val nextIdx = if (steps.size > 1) 1 else 0
+        val nextStep = steps.getOrNull(nextIdx)
+        val thenStep = steps.getOrNull(nextIdx + 1)
+        val firstPt = chosen.coordinates.firstOrNull() ?: (0.0 to 0.0)
+        val initBrg = if (chosen.coordinates.size >= 2) {
+            NavigationMath.bearingDegrees(
+                chosen.coordinates[0].first, chosen.coordinates[0].second,
+                chosen.coordinates[1].first, chosen.coordinates[1].second
+            )
         } else 0f
 
         return RouteSummary(
             destinationName = destName,
-            distanceKm = distKm,
-            etaMinutes = etaMin,
+            distanceKm = chosen.distanceKm,
+            etaMinutes = chosen.etaMinutes,
             nextManeuver = nextStep?.instructionEn ?: "Follow highlighted road",
             nextManeuverFa = nextStep?.instructionFa ?: "مسیر آبی‌رنگ را دنبال کنید",
             nextManeuverType = nextStep?.maneuverType ?: "continue",
             nextManeuverModifier = nextStep?.maneuverModifier ?: "straight",
+            thenManeuverFa = thenStep?.instructionFa.orEmpty(),
+            thenManeuverType = thenStep?.maneuverType.orEmpty(),
+            thenManeuverModifier = thenStep?.maneuverModifier.orEmpty(),
             nextStreet = nextStep?.streetName ?: destName,
-            nextDistMeters = steps.firstOrNull()?.distanceMeters ?: (distKm * 1000f).roundToInt(),
-            coordinates = coords,
+            nextDistMeters = steps.firstOrNull()?.distanceMeters ?: (chosen.distanceKm * 1000f).roundToInt(),
+            coordinates = chosen.coordinates,
             altCoordinates = altCoords,
+            alternatives = alternatives,
+            selectedAlternativeIndex = idx,
             steps = steps,
-            currentStepIndex = if (steps.size > 1) 1 else 0,
-            remainingDistanceKm = distKm,
-            remainingEtaMinutes = etaMin,
+            currentStepIndex = nextIdx,
+            remainingDistanceKm = chosen.distanceKm,
+            remainingEtaMinutes = chosen.etaMinutes,
             snappedLat = firstPt.first,
             snappedLon = firstPt.second,
             snappedBearingDeg = initBrg,
             isRealRoadRoute = true
         )
+    }
+
+    private fun parseOsrmSteps(routeObj: JSONObject, destName: String): List<RouteStep> {
+        val steps = mutableListOf<RouteStep>()
+        val legs = routeObj.optJSONArray("legs") ?: return steps
+        if (legs.length() == 0) return steps
+        val stepsArr = legs.getJSONObject(0).optJSONArray("steps") ?: return steps
+        for (i in 0 until stepsArr.length()) {
+            val s = stepsArr.getJSONObject(i)
+            val man = s.getJSONObject("maneuver")
+            val type = man.optString("type", "continue")
+            val mod = man.optString("modifier", "straight")
+            val exit = man.optInt("exit", 0)
+            val loc = man.getJSONArray("location")
+            val sLon = loc.getDouble(0)
+            val sLat = loc.getDouble(1)
+            val street = s.optString("name", "").ifBlank { s.optString("ref", "") }
+            steps += RouteStep(
+                instructionEn = NavigationMath.formatManeuverEn(type, mod, street, exit),
+                instructionFa = NavigationMath.formatManeuverFa(type, mod, street, exit),
+                streetName = street.ifBlank { destName },
+                maneuverType = type,
+                maneuverModifier = mod,
+                distanceMeters = s.optDouble("distance", 0.0).roundToInt(),
+                durationSec = s.optDouble("duration", 0.0).roundToInt(),
+                lat = sLat,
+                lon = sLon
+            )
+        }
+        return steps
     }
 
     private fun parseGeoJsonCoords(arr: JSONArray): List<Pair<Double, Double>> {
@@ -428,7 +496,10 @@ object NavigationRemoteApi {
 
     private fun fetchNominatim(encodedQuery: String, nearLat: Double, nearLon: Double): List<NavPlaceResult>? =
         runCatching {
-            val url = "https://nominatim.openstreetmap.org/search?format=json&limit=8&accept-language=fa,en&q=$encodedQuery"
+            val dLon = 0.65
+            val dLat = 0.45
+            val viewbox = "${nearLon - dLon},${nearLat + dLat},${nearLon + dLon},${nearLat - dLat}"
+            val url = "https://nominatim.openstreetmap.org/search?format=json&limit=8&accept-language=fa,en&viewbox=$viewbox&q=$encodedQuery"
             val raw = httpGet(url, 5500)
             parseNominatimArray(raw, nearLat, nearLon)
         }.getOrNull()

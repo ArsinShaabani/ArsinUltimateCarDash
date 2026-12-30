@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import ir.arsin.ultimatecardash.core.AddonModuleId
 import ir.arsin.ultimatecardash.core.BodyCanProfile
 import ir.arsin.ultimatecardash.core.DashAccentPreset
+import ir.arsin.ultimatecardash.core.NavMapStyle
 import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.core.SpeedometerStyle
@@ -102,6 +103,18 @@ class PrefsStore(context: Context) {
     var savedPlacesJson: String
         get() = prefs.getString("nav_saved_places", "") ?: ""
         set(value) = prefs.edit().putString("nav_saved_places", value).apply()
+
+    var cartoApiKey: String
+        get() = prefs.getString("carto_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("carto_api_key", value.trim()).apply()
+
+    var navMapStyle: NavMapStyle
+        get() = NavMapStyle.fromId(prefs.getString("nav_map_style", NavMapStyle.CARTO_DARK_3D.id) ?: NavMapStyle.CARTO_DARK_3D.id)
+        set(value) = prefs.edit().putString("nav_map_style", value.id).apply()
+
+    var nav3dBuildings: Boolean
+        get() = prefs.getBoolean("nav_3d_buildings", true)
+        set(value) = prefs.edit().putBoolean("nav_3d_buildings", value).apply()
 
     var autoCheckUpdates: Boolean
         get() = prefs.getBoolean("auto_check_updates", true)

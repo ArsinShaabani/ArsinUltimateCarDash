@@ -351,7 +351,16 @@ class CoreAndHardwareTests {
         assertEquals(3, parsed!!.coordinates.size)
         assertEquals(3, parsed.steps.size)
         assertTrue(parsed.nextManeuverFa.contains("به چپ"))
+        assertTrue(parsed.thenManeuverFa.contains("مقصد"))
         assertTrue(NavigationMath.buildLineGeoJson(parsed.coordinates).contains("\"LineString\""))
+
+        // 3D Chase-Cam look-ahead offset math + 7 selectable map styles
+        val (aheadLat, aheadLon) = NavigationMath.offsetCoordinate(35.7000, 51.3500, 0f, 100.0)
+        assertTrue("Expected ~100m North offset", NavigationMath.haversineMeters(35.7000, 51.3500, aheadLat, aheadLon) in 95.0..105.0)
+        assertTrue(aheadLat > 35.7005)
+        assertEquals(7, ir.arsin.ultimatecardash.core.NavMapStyle.entries.size)
+        assertEquals(5, ir.arsin.ultimatecardash.core.NavMapStyle.entries.count { it.is3dVector })
+        assertEquals(2, ir.arsin.ultimatecardash.core.NavMapStyle.entries.count { !it.is3dVector })
     }
 
     @Test
