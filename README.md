@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ArsinShaabani/ArsinUltimateCarDash/actions"><img src="https://img.shields.io/github/actions/workflow/status/ArsinShaabani/ArsinUltimateCarDash/android-ci.yml?label=Android%20CI&style=flat-square" alt="Android CI" /></a>
-  <img src="https://img.shields.io/badge/Release-v3.1.0%203D%20Buildings%20Flagship-7BC96A?style=flat-square" alt="v3.1.0" />
+  <img src="https://img.shields.io/badge/Release-v3.2.0%20Themes%20%26%205--Router%20Pro-7BC96A?style=flat-square" alt="v3.2.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-48E6FE?style=flat-square" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Maps-Dual%20Engine%203D%20Buildings%20%2B%202D%20Offline-FFC107?style=flat-square" alt="3D Maps" />
   <img src="https://img.shields.io/badge/Avenrix-Product%20%26%20Tech%20Portal-A855F7?style=flat-square" alt="Avenrix" />
@@ -58,9 +58,13 @@
 | :---: | :---: |
 | ![مسیریاب سه‌بعدی روز](docs/images/real_nav_3d_day.png) | ![استریم زنده بی‌خطای تصویر روی Live Cast Studio](docs/images/real_livecast_received.png) |
 
-| دستیار صوتی بی‌بوق **`Hey Arsin`** (آموزش صدای شخصی DSP بدون دینگ‌دینگ) | هواشناسی زنده GPS (فعلی + ۱۰ ساعته + ۵ روزه از Open-Meteo) |
+| گالری ۶ تم زنده داشبورد (الهام از StradaOS) + تنظیم اندازه فونت کل سیستم و مدیریت | حالت ۴: میرورکست (Miracast / Wi-Fi Direct) + تمام‌صفحه AirPlay Pro |
 | :---: | :---: |
-| ![دستیار صوتی بی‌بوق Hey Arsin DSP](docs/images/real_hey_arsin.png) | ![هواشناسی زنده GPS](docs/images/real_weather_live.png) |
+| ![گالری ۶ تم داشبورد و تنظیم فونت](docs/images/real_theme_gallery.png) | ![میرورکست و AirPlay Pro تمام‌صفحه](docs/images/real_miracast_hub.png) |
+
+| تلفن واقعی با مخاطبین گوشی، تاریخچه تماس و سرویس اعلان‌های زنده اندروید | هواشناسی زنده GPS (فعلی + ۱۰ ساعته + ۵ روزه از Open-Meteo) |
+| :---: | :---: |
+| ![تلفن واقعی و اعلان‌های زنده](docs/images/real_phone_notifications.png) | ![هواشناسی زنده GPS](docs/images/real_weather_live.png) |
 
 | رادیو اینترنتی FM زنده (پخش واقعی Media3 ExoPlayer + استریم دلخواه) | پایش واقعی TPMS بلوتوث (BLE Scanner + ثبت دستی PSI + خطاهای ECU) |
 | :---: | :---: |

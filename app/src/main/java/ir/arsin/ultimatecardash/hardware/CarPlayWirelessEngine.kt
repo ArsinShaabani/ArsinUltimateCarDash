@@ -1,5 +1,6 @@
 package ir.arsin.ultimatecardash.hardware
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -13,7 +14,9 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
+import android.os.Looper
 import android.view.Surface
 import ir.arsin.ultimatecardash.core.CarPlayHubState
 import ir.arsin.ultimatecardash.core.CarPlayMode
@@ -161,6 +164,14 @@ class CarPlayWirelessEngine(
             "com.waxrain.airplayer" to "AirPin PRO",
             "net.easyconn.carman" to "CarbitLink Mirror"
         )
+        private val EXTERNAL_CARPLAY_PACKAGES = listOf(
+            "com.shihab.diplay" to "DiPlay (Independent CarPlay)"
+        )
+        private val EXTERNAL_ANDROID_AUTO_PACKAGES = listOf(
+            "com.headunit.revived" to "Open Headunit (Android Auto)",
+            "gb.xxy.hr" to "Headunit Reloaded (Android Auto)",
+            "gb.xxy.trial" to "Headunit Reloaded Trial"
+        )
     }
 
     private var state = CarPlayHubState()
@@ -183,6 +194,8 @@ class CarPlayWirelessEngine(
         val installed = runCatching { pm.getInstalledApplications(0).map { it.packageName }.toSet() }.getOrDefault(emptySet())
         val foundNative = NATIVE_CARPLAY_PACKAGES.firstOrNull { it.first in installed }
         val foundAirPlay = THIRD_PARTY_AIRPLAY_PACKAGES.firstOrNull { it.first in installed }
+        val foundExtCp = EXTERNAL_CARPLAY_PACKAGES.firstOrNull { it.first in installed }
+        val foundExtAa = EXTERNAL_ANDROID_AUTO_PACKAGES.firstOrNull { it.first in installed }
         val usbDongle = findCarlinkitUsbDevice()
         val ip = resolveLocalIpv4()
         val preferredMode = when {
@@ -196,6 +209,10 @@ class CarPlayWirelessEngine(
             nativeAppPackage = foundNative?.first,
             thirdPartyAirPlayName = foundAirPlay?.second,
             thirdPartyAirPlayPkg = foundAirPlay?.first,
+            externalCarPlayAppName = foundExtCp?.second,
+            externalCarPlayAppPkg = foundExtCp?.first,
+            externalAndroidAutoName = foundExtAa?.second,
+            externalAndroidAutoPkg = foundExtAa?.first,
             carlinkitConnected = usbDongle != null,
             carlinkitDeviceInfo = usbDongle?.let {
                 "${it.productName ?: "Carlinkit CCPA"} (VID:%04X PID:%04X)".format(it.vendorId, it.productId)
@@ -214,6 +231,71 @@ class CarPlayWirelessEngine(
     fun toggleSidebar() {
         state = state.copy(showCarPlaySidebar = !state.showCarPlaySidebar)
         onStateUpdate(state)
+    }
+
+    fun toggleFullscreen(force: Boolean? = null) {
+        val next = force ?: !state.airCastFullscreen
+        state = state.copy(airCastFullscreen = next)
+        onStateUpdate(state)
+    }
+
+    fun launchExternalApp(pkg: String, label: String): Boolean = launchPkg(pkg, "اجرای مستقیم: $label")
+
+    /** Discovers nearby Miracast / Wi-Fi Direct peer devices using Android WifiP2pManager! */
+    @SuppressLint("MissingPermission")
+    fun scanMiracastPeers() {
+        val mgr = context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
+        if (mgr == null) {
+            state = state.copy(miracastScanning = false, miracastStatus = "سخت‌افزار Wi-Fi Direct روی این دستگاه پشتیبانی نمی‌شود")
+            onStateUpdate(state)
+            return
+        }
+        val channel = runCatching { mgr.initialize(context, Looper.getMainLooper(), null) }.getOrNull()
+        if (channel == null) {
+            state = state.copy(miracastScanning = false, miracastStatus = "راه‌اندازی Wi-Fi Direct ممکن نشد")
+            onStateUpdate(state)
+            return
+        }
+        state = state.copy(miracastScanning = true, miracastStatus = "در حال جستجوی دستگاه‌های Miracast / Wi-Fi Direct اطراف...")
+        onStateUpdate(state)
+        runCatching {
+            mgr.discoverPeers(channel, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    pushLog("جستجوی Wi-Fi Direct / Miracast شروع شد ✓")
+                    scope.launch(Dispatchers.Main) {
+                        delay(3000)
+                        runCatching {
+                            mgr.requestPeers(channel) { peers ->
+                                val list = peers.deviceList.map { d ->
+                                    "${d.deviceName.ifBlank { "Wi-Fi Display" }} (${d.deviceAddress})"
+                                }
+                                state = state.copy(
+                                    miracastScanning = false,
+                                    miracastPeers = list,
+                                    miracastStatus = if (list.isNotEmpty()) "${list.size} دستگاه Wi-Fi Direct یافت شد ✓"
+                                    else "آماده دریافت Miracast — از گوشی خود Smart View / Cast را باز کنید یا دکمه «تنظیمات Miracast سیستم» را بزنید"
+                                )
+                                onStateUpdate(state)
+                            }
+                        }
+                    }
+                }
+
+                override fun onFailure(reason: Int) {
+                    val hint = when (reason) {
+                        WifiP2pManager.P2P_UNSUPPORTED -> "Wi-Fi Direct در این رام غیرفعال است"
+                        WifiP2pManager.BUSY -> "وای‌فای مشغول است — لحظه‌ای بعد دوباره بزنید"
+                        else -> "ابتدا Wi-Fi و Location را روشن کنید (کد $reason)"
+                    }
+                    state = state.copy(miracastScanning = false, miracastStatus = hint)
+                    onStateUpdate(state)
+                    pushLog("Miracast Wi-Fi Direct: $hint")
+                }
+            })
+        }.onFailure { err ->
+            state = state.copy(miracastScanning = false, miracastStatus = "نیاز به مجوز Location / Nearby Wi-Fi: ${err.message}")
+            onStateUpdate(state)
+        }
     }
 
     fun clearLiveCastFrame() {

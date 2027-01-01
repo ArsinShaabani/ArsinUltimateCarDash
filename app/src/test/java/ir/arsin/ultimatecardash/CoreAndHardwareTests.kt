@@ -361,6 +361,23 @@ class CoreAndHardwareTests {
         assertEquals(7, ir.arsin.ultimatecardash.core.NavMapStyle.entries.size)
         assertEquals(5, ir.arsin.ultimatecardash.core.NavMapStyle.entries.count { it.is3dVector })
         assertEquals(2, ir.arsin.ultimatecardash.core.NavMapStyle.entries.count { !it.is3dVector })
+        assertEquals(6, ir.arsin.ultimatecardash.core.CockpitLayoutTheme.entries.size)
+        assertEquals(5, ir.arsin.ultimatecardash.core.NavRouterProvider.entries.size)
+
+        // Valhalla Polyline-6 & BRouter GeoJSON multi-provider routing parsers
+        val decoded = NavigationRemoteApi.decodeEncodedPolyline("_p~iF~ps|U_ulLnnqC", precision = 1e5)
+        assertEquals(2, decoded.size)
+        assertTrue(decoded[0].first in 38.49..38.51 && decoded[0].second in -120.21..-120.19)
+
+        val bRouterJson = """
+            {"type":"FeatureCollection","features":[{"type":"Feature",
+            "properties":{"track-length":"5675","total-time":"536"},
+            "geometry":{"type":"LineString","coordinates":[[51.3910,35.7010],[51.3700,35.7005],[51.3700,35.6900],[51.3380,35.6997]]}}]}
+        """.trimIndent()
+        val brParsed = NavigationRemoteApi.parseBRouterGeoJson(bRouterJson, "میدان آزادی")
+        assertNotNull(brParsed)
+        assertEquals(4, brParsed!!.coordinates.size)
+        assertTrue(brParsed.steps.size >= 2)
     }
 
     @Test

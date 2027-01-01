@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.arsin.ultimatecardash.core.CockpitLayoutTheme
 import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
@@ -66,6 +67,10 @@ import ir.arsin.ultimatecardash.core.tr
 import ir.arsin.ultimatecardash.ui.chrome.DashCard
 import ir.arsin.ultimatecardash.ui.chrome.DashPill
 import ir.arsin.ultimatecardash.ui.chrome.OnScreenRotaryDial
+import ir.arsin.ultimatecardash.ui.chrome.VehicleBodySilhouetteCanvas
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -83,6 +88,18 @@ import kotlin.math.sin
  */
 @Composable
 fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
+    when (state.cockpitTheme) {
+        CockpitLayoutTheme.GODWIT_CNC -> GodwitCncCockpitLayout(state, vm)
+        CockpitLayoutTheme.STRADA_ARCO -> StradaArcoCockpitLayout(state, vm)
+        CockpitLayoutTheme.CRISTAL_GLASS -> CristalGlassCockpitLayout(state, vm)
+        CockpitLayoutTheme.CARBONO_CAR -> CarbonoCarCockpitLayout(state, vm)
+        CockpitLayoutTheme.AURORA_CLOCK -> AuroraMinimalCockpitLayout(state, vm)
+        CockpitLayoutTheme.EXECUTIVE_SPLIT -> ExecutiveBigFontCockpitLayout(state, vm)
+    }
+}
+
+@Composable
+private fun GodwitCncCockpitLayout(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val showSideKnobs = state.onScreenKnobsMode == OnScreenKnobsMode.PINNED_COCKPIT
 
@@ -412,8 +429,8 @@ fun HomeCockpitApp(state: DashUiState, vm: DashViewModel) {
                             icon = if (state.kiosk.kioskLockActive) Icons.Rounded.Lock else Icons.Rounded.Palette,
                             badgeDot = state.appUpdate.updateAvailable,
                             badgeColor = p.heat,
-                            tint = p.tx2,
-                            onClick = { vm.cycleAccentPreset() },
+                            tint = p.acc,
+                            onClick = { vm.openApp(DashAppId.SETTINGS) },
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
                     }
@@ -689,6 +706,311 @@ private fun GlassSquareIcon(
                     .clip(CircleShape)
                     .background(badgeColor)
             )
+        }
+    }
+}
+
+/**
+ * Theme 2 (StradaOS Arco-Inspired): Dramatic centered neon light-trail arc speedometer flanked by sleek glass Nav & Music wings.
+ */
+@Composable
+private fun StradaArcoCockpitLayout(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    Row(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left Wing: Active Nav + Quick Apps
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DashCard(modifier = Modifier.fillMaxWidth().weight(1.25f), radius = 24.dp, topAccentBar = p.cool, onClick = { vm.openApp(DashAppId.NAV) }) {
+                Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.TurnRight, null, tint = p.cool, modifier = Modifier.size(28.dp))
+                        Text("مسیریاب سه‌بعدی", color = p.cool, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Text(
+                        text = state.activeRoute?.let { "${it.nextDistMeters}m · ${it.nextManeuverFa.ifBlank { it.nextStreet }}" }
+                            ?: "لمس برای شروع مسیریابی ۳بعدی",
+                        color = p.tx,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = state.activeRoute?.let { "${"%.1f".format(it.remainingDistanceKm)} km · ${it.remainingEtaMinutes} دقیقه تا مقصد" }
+                            ?: "GPS ${state.gps.altitudeM.roundToInt()}m · ${state.climate.outsideTempC}°C",
+                        color = p.tx2,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth().weight(0.75f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactGlowTile(Icons.Rounded.Build, "دیاگ ۲۰۶", "${state.obd.coolantTempC}°C", p.acc, { vm.openApp(DashAppId.DIAG) }, Modifier.weight(1f).fillMaxHeight())
+                CompactGlowTile(Icons.Rounded.CastConnected, "کارپلی", if (state.carPlay.airCastRunning) "فعال" else "آماده", Color(0xFFA855F7), { vm.openApp(DashAppId.CARPLAY) }, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+
+        // Center Hero: Oversized Neon Arco Speedometer
+        SpeedometerClusterCard(
+            state = state,
+            onCycleStyle = { vm.cycleSpeedometerStyle() },
+            onOpenSport = { vm.openApp(DashAppId.SPORT) },
+            modifier = Modifier.weight(1.15f).fillMaxHeight()
+        )
+
+        // Right Wing: Media Player + Telemetry + Theme Gallery
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DashCard(modifier = Modifier.fillMaxWidth().weight(1.1f), radius = 24.dp, topAccentBar = p.acc, onClick = { vm.openApp(DashAppId.MEDIA) }) {
+                Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                    val curTrack = state.tracks.getOrNull(state.currentTrackIndex)
+                    Text("موزیک و رادیو زنده", color = p.acc, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Column {
+                        Text(curTrack?.title ?: if (state.radioPlaying) "LIVE FM · ${"%.1f".format(state.radioFreqMhz)}" else "موزیک سیستم / رادیو", color = p.tx, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(curTrack?.artist ?: "لمس برای پخش موزیک یا رادیو آنلاین", color = p.tx2, fontSize = 12.sp, maxLines = 1)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.SkipPrevious, null, tint = p.tx, modifier = Modifier.size(30.dp).clickable { vm.prevTrack() })
+                        Box(modifier = Modifier.size(50.dp).clip(CircleShape).background(p.acc).clickable { vm.togglePlayPause() }, contentAlignment = Alignment.Center) {
+                            Icon(if (state.isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = p.onAcc, modifier = Modifier.size(30.dp))
+                        }
+                        Icon(Icons.Rounded.SkipNext, null, tint = p.tx, modifier = Modifier.size(30.dp).clickable { vm.nextTrack() })
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth().weight(0.9f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactGlowTile(Icons.Rounded.TireRepair, "باد لاستیک", "${"%.1f".format(state.tpms.tires.minOfOrNull { it.psi } ?: 33f)} PSI", p.warn, { vm.openApp(DashAppId.TPMS) }, Modifier.weight(1f).fillMaxHeight())
+                CompactGlowTile(Icons.Rounded.Palette, "گالری تم", "تغییر تم", p.cool, { vm.openApp(DashAppId.SETTINGS) }, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    }
+}
+
+/**
+ * Theme 3 (StradaOS Cristal-Inspired): Full-bleed dark road/route horizon canvas under floating frosted glass panels!
+ */
+@Composable
+private fun CristalGlassCockpitLayout(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    val rawKmh = if (state.obd.connected) state.obd.speedKmh.toFloat() else state.gps.speedKmh
+    Box(modifier = Modifier.fillMaxSize().clickable { vm.openApp(DashAppId.NAV) }) {
+        // Full-bleed glowing vector road & live route backdrop
+        Canvas(modifier = Modifier.fillMaxSize().background(if (p.dark) Color(0xFF060A10) else Color(0xFFEAF0F6))) {
+            val w = size.width; val h = size.height
+            val gridCol = if (p.dark) Color(0xFF131D2B) else Color(0xFFD0DBE8)
+            for (i in 1..7) {
+                drawLine(gridCol, Offset(0f, h * i / 8f), Offset(w, h * i / 8f), 2f)
+                drawLine(gridCol, Offset(w * i / 8f, 0f), Offset(w * i / 8f, h), 2f)
+            }
+            val r = state.activeRoute
+            if (r != null && r.coordinates.size >= 2) {
+                val pts = r.coordinates
+                val minLat = pts.minOf { it.first }; val maxLat = pts.maxOf { it.first }
+                val minLon = pts.minOf { it.second }; val maxLon = pts.maxOf { it.second }
+                val latSpan = (maxLat - minLat).coerceAtLeast(0.002); val lonSpan = (maxLon - minLon).coerceAtLeast(0.002)
+                fun mx(lon: Double) = (w * 0.25f + ((lon - minLon) / lonSpan) * w * 0.50f).toFloat()
+                fun my(lat: Double) = (h * 0.85f - ((lat - minLat) / latSpan) * h * 0.70f).toFloat()
+                val path = Path()
+                val step = (pts.size / 80).coerceAtLeast(1)
+                pts.forEachIndexed { idx, (lat, lon) ->
+                    if (idx == 0) path.moveTo(mx(lon), my(lat))
+                    else if (idx % step == 0 || idx == pts.lastIndex) path.lineTo(mx(lon), my(lat))
+                }
+                drawPath(path, p.cool.copy(alpha = 0.28f), style = Stroke(24f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path, p.cool, style = Stroke(8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            } else {
+                val pth = Path().apply { moveTo(w * 0.5f, h); lineTo(w * 0.5f, h * 0.45f); lineTo(w * 0.72f, h * 0.22f); lineTo(w * 0.78f, 0f) }
+                drawPath(pth, p.cool.copy(alpha = 0.26f), style = Stroke(24f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(pth, p.cool, style = Stroke(7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+
+        // Left floating glass speed & nav card
+        DashCard(
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp).width(290.dp).height(340.dp),
+            radius = 26.dp,
+            backgroundColor = p.card.copy(alpha = 0.84f),
+            borderColor = p.cool.copy(alpha = 0.45f),
+            topAccentBar = p.cool
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Text("CRISTAL LIVE MAP", color = p.cool, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                Column {
+                    Text("${rawKmh.roundToInt()}", style = tabularNumberStyle(72f, FontWeight.ExtraBold, p.tx))
+                    Text(if (state.metricUnits) "km/h · ${state.obd.rpm} RPM" else "mph · ${state.obd.rpm} RPM", color = p.tx2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                DashPill(
+                    text = state.activeRoute?.nextManeuverFa?.ifBlank { state.activeRoute.nextStreet } ?: "باز کردن نقشه ۳بعدی ←",
+                    icon = Icons.Rounded.TurnRight,
+                    backgroundColor = p.accSoft,
+                    foregroundColor = p.acc,
+                    onClick = { vm.openApp(DashAppId.NAV) }
+                )
+            }
+        }
+
+        // Right floating glass media + telemetry card
+        DashCard(
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp).width(290.dp).height(340.dp),
+            radius = 26.dp,
+            backgroundColor = p.card.copy(alpha = 0.84f),
+            borderColor = p.acc.copy(alpha = 0.40f),
+            topAccentBar = p.acc
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${state.obd.coolantTempC}°C · ${"%.1f".format(state.obd.batteryVolts)}V", style = tabularNumberStyle(14f, FontWeight.Bold, p.acc))
+                    Icon(Icons.Rounded.Palette, null, tint = p.cool, modifier = Modifier.size(22.dp).clickable { vm.openApp(DashAppId.SETTINGS) })
+                }
+                Column {
+                    val cur = state.tracks.getOrNull(state.currentTrackIndex)
+                    Text(cur?.title ?: "موزیک و رادیو", color = p.tx, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(cur?.artist ?: "لمس برای باز کردن مدیاپلیر", color = p.tx2, fontSize = 12.sp, maxLines = 1)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.SkipPrevious, null, tint = p.tx, modifier = Modifier.size(28.dp).clickable { vm.prevTrack() })
+                    Box(modifier = Modifier.size(48.dp).clip(CircleShape).background(p.acc).clickable { vm.togglePlayPause() }, contentAlignment = Alignment.Center) {
+                        Icon(if (state.isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = p.onAcc, modifier = Modifier.size(28.dp))
+                    }
+                    Icon(Icons.Rounded.SkipNext, null, tint = p.tx, modifier = Modifier.size(28.dp).clickable { vm.nextTrack() })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DashPill("دیاگ", p.track, p.tx, onClick = { vm.openApp(DashAppId.DIAG) })
+                    DashPill("کارپلی", p.track, p.cool, onClick = { vm.openApp(DashAppId.CARPLAY) })
+                    DashPill("اسپرت", p.track, p.warn, onClick = { vm.openApp(DashAppId.SPORT) })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Theme 4 (StradaOS Carbono-Inspired): Live glowing top-down car chassis & doors at center + precision telemetry cards.
+ */
+@Composable
+private fun CarbonoCarCockpitLayout(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    Row(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SpeedometerClusterCard(state, { vm.cycleSpeedometerStyle() }, { vm.openApp(DashAppId.SPORT) }, Modifier.weight(1f).fillMaxHeight())
+        DashCard(modifier = Modifier.weight(0.95f).fillMaxHeight(), radius = 26.dp, topAccentBar = p.warn, onClick = { vm.openApp(DashAppId.DIAG) }) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+                Text("${state.smartRules.vehicleName} · وضعیت زنده خودرو", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                VehicleBodySilhouetteCanvas(body = state.body, modifier = Modifier.size(width = 175.dp, height = 225.dp))
+                Text(
+                    if (state.body.anyDoorOpen) "هشدار: درب خودرو باز است!" else "تمام درب‌ها بسته · ${state.obd.coolantTempC}°C · ${"%.1f".format(state.obd.batteryVolts)}V",
+                    color = if (state.body.anyDoorOpen) p.heat else p.acc,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CompactGlowTile(Icons.Rounded.TurnRight, "مسیریاب ۳بعدی", state.activeRoute?.destinationName ?: "انتخاب مقصد", p.cool, { vm.openApp(DashAppId.NAV) }, Modifier.weight(1f).fillMaxWidth())
+            CompactGlowTile(Icons.Rounded.TireRepair, "فشار باد لاستیک", "${"%.1f".format(state.tpms.tires.minOfOrNull { it.psi } ?: 33f)} PSI", p.acc, { vm.openApp(DashAppId.TPMS) }, Modifier.weight(1f).fillMaxWidth())
+            CompactGlowTile(Icons.Rounded.Speed, "اسپرت و داینو", state.sport.driveMode.labelFa, Color(state.sport.driveMode.accentHex), { vm.openApp(DashAppId.SPORT) }, Modifier.weight(1f).fillMaxWidth())
+            CompactGlowTile(Icons.Rounded.Palette, "گالری تم‌ها", "تغییر چیدمان", Color(0xFFA855F7), { vm.openApp(DashAppId.SETTINGS) }, Modifier.weight(0.85f).fillMaxWidth())
+        }
+    }
+}
+
+/**
+ * Theme 5 (StradaOS Aurora-Inspired): Calm atmospheric aurora glow, oversized bold clock, live weather & minimal media.
+ */
+@Composable
+private fun AuroraMinimalCockpitLayout(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    val clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    val rawKmh = if (state.obd.connected) state.obd.speedKmh.toFloat() else state.gps.speedKmh
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    listOf(p.acc.copy(alpha = 0.24f), Color(0xFF3B1D60).copy(alpha = 0.22f), p.bg),
+                    radius = 900f
+                )
+            )
+            .padding(24.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(clock, style = tabularNumberStyle(86f, FontWeight.ExtraBold, p.tx))
+                Text("${state.weather.conditionFa} · ${state.climate.outsideTempC}°C · ${state.smartRules.vehicleName}", color = p.cool, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DashPill("مسیریابی ۳بعدی", p.accSoft, p.acc, icon = Icons.Rounded.TurnRight, onClick = { vm.openApp(DashAppId.NAV) })
+                    DashPill("کارپلی / AirPlay", p.track, p.cool, icon = Icons.Rounded.CastConnected, onClick = { vm.openApp(DashAppId.CARPLAY) })
+                    DashPill("تغییر تم", p.track, p.tx, icon = Icons.Rounded.Palette, onClick = { vm.openApp(DashAppId.SETTINGS) })
+                }
+            }
+            Column(modifier = Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                DashCard(modifier = Modifier.fillMaxWidth().weight(1f), radius = 26.dp, backgroundColor = p.card.copy(alpha = 0.78f), onClick = { vm.openApp(DashAppId.SPORT) }) {
+                    Row(modifier = Modifier.fillMaxSize().padding(22.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("سرعت زنده", color = p.tx2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("${rawKmh.roundToInt()} km/h", style = tabularNumberStyle(42f, FontWeight.ExtraBold, p.acc))
+                        }
+                        Text("${state.obd.rpm} RPM", style = tabularNumberStyle(18f, FontWeight.Bold, p.cool))
+                    }
+                }
+                DashCard(modifier = Modifier.fillMaxWidth().weight(1f), radius = 26.dp, backgroundColor = p.card.copy(alpha = 0.78f), onClick = { vm.openApp(DashAppId.MEDIA) }) {
+                    Row(modifier = Modifier.fillMaxSize().padding(22.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(state.tracks.getOrNull(state.currentTrackIndex)?.title ?: "موزیک و رادیو", color = p.tx, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("لمس برای کنترل موزیک", color = p.tx2, fontSize = 12.sp)
+                        }
+                        Box(modifier = Modifier.size(54.dp).clip(CircleShape).background(p.acc).clickable { vm.togglePlayPause() }, contentAlignment = Alignment.Center) {
+                            Icon(if (state.isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = p.onAcc, modifier = Modifier.size(30.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Theme 6 (Executive Big-Font Driving Split): Extra-large high-contrast 2-column layout built for zero-distraction driving!
+ */
+@Composable
+private fun ExecutiveBigFontCockpitLayout(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    val rawKmh = if (state.obd.connected) state.obd.speedKmh.toFloat() else state.gps.speedKmh
+    Row(modifier = Modifier.fillMaxSize().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        DashCard(modifier = Modifier.weight(1f).fillMaxHeight(), radius = 28.dp, topAccentBar = p.acc, onClick = { vm.openApp(DashAppId.NAV) }) {
+            Column(modifier = Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.smartRules.vehicleName.uppercase(), color = p.acc, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${state.obd.coolantTempC}°C · ${"%.1f".format(state.obd.batteryVolts)}V", style = tabularNumberStyle(16f, FontWeight.Bold, p.cool))
+                }
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${rawKmh.roundToInt()}", style = tabularNumberStyle(92f, FontWeight.ExtraBold, p.tx))
+                    Text(if (state.metricUnits) "km/h" else "mph", color = p.tx2, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 16.dp))
+                }
+                Text(
+                    text = state.activeRoute?.let { "مسیر فعال: ${it.nextManeuverFa.ifBlank { it.destinationName }} (${it.remainingEtaMinutes} دقیقه)" }
+                        ?: "لمس برای باز کردن مسیریاب ۳بعدی",
+                    color = p.cool,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                CompactGlowTile(Icons.Rounded.TurnRight, "مسیریابی", "نقشه ۳بعدی", p.cool, { vm.openApp(DashAppId.NAV) }, Modifier.weight(1f).fillMaxHeight())
+                CompactGlowTile(Icons.Rounded.Build, "دیاگ فارسی", "پژو ۲۰۶", p.acc, { vm.openApp(DashAppId.DIAG) }, Modifier.weight(1f).fillMaxHeight())
+            }
+            Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                CompactGlowTile(Icons.Rounded.CastConnected, "کارپلی و کست", "Miracast / AirPlay", Color(0xFFA855F7), { vm.openApp(DashAppId.CARPLAY) }, Modifier.weight(1f).fillMaxHeight())
+                CompactGlowTile(Icons.Rounded.Palette, "تم و فونت", "گالری تم‌ها", p.warn, { vm.openApp(DashAppId.SETTINGS) }, Modifier.weight(1f).fillMaxHeight())
+            }
         }
     }
 }

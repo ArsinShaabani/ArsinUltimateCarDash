@@ -1,6 +1,7 @@
 package ir.arsin.ultimatecardash.hardware
 
 import ir.arsin.ultimatecardash.core.NavPlaceResult
+import ir.arsin.ultimatecardash.core.NavRouterProvider
 import ir.arsin.ultimatecardash.core.RouteAlternative
 import ir.arsin.ultimatecardash.core.RouteStep
 import ir.arsin.ultimatecardash.core.RouteSummary
@@ -316,26 +317,351 @@ object NavigationRemoteApi {
         return searchPlaces(categoryQuery, nearLat, nearLon)
     }
 
-    /** Fetches real road-following OSRM turn-by-turn route with up to 3 selectable alternatives (plus mirror fallback). */
+    /**
+     * Fetches real road-following turn-by-turn route across up to 5 INDEPENDENT routing engines!
+     * Solves Iranian ISP throttling / OSRM demo server outages cleanly:
+     *   1. Neshan Iran API (if user added a free Neshan developer key — traffic-aware & unfiltered in Iran)
+     *   2. Valhalla OSM (`valhalla1.openstreetmap.de/route`, Polyline6 + rich maneuvers)
+     *   3. BRouter Fast Car (`brouter.de/brouter`, independent German GeoJSON car router)
+     *   4. OSRM Primary (`router.project-osrm.org`, up to 3 alternatives)
+     *   5. OSM Germany Car Router (`routing.openstreetmap.de/routed-car`)
+     * Returns `Pair(RouteSummary, providerName)` or `null` if offline.
+     */
     fun fetchRoadRoute(
         startLat: Double,
         startLon: Double,
         destLat: Double,
         destLon: Double,
-        destName: String
-    ): RouteSummary? {
-        val urls = listOf(
-            "https://router.project-osrm.org/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true&alternatives=3",
-            "https://routing.openstreetmap.de/routed-car/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true&alternatives=true"
-        )
-        for (url in urls) {
-            val parsed = runCatching {
-                val raw = httpGet(url, 6500)
-                parseOsrmRouteJson(raw, destName)
-            }.getOrNull()
-            if (parsed != null && parsed.coordinates.size >= 2) return parsed
+        destName: String,
+        preferredProvider: NavRouterProvider = NavRouterProvider.AUTO_MULTI,
+        neshanApiKey: String = ""
+    ): Pair<RouteSummary, String>? {
+        val order: List<() -> Pair<RouteSummary, String>?> = when (preferredProvider) {
+            NavRouterProvider.NESHAN -> listOf(
+                { fetchNeshanRoute(startLat, startLon, destLat, destLon, destName, neshanApiKey) },
+                { fetchValhallaRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchBRouterRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchOsrmRoute(startLat, startLon, destLat, destLon, destName) }
+            )
+            NavRouterProvider.VALHALLA -> listOf(
+                { fetchValhallaRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchBRouterRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchOsrmRoute(startLat, startLon, destLat, destLon, destName) }
+            )
+            NavRouterProvider.BROUTER -> listOf(
+                { fetchBRouterRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchValhallaRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchOsrmRoute(startLat, startLon, destLat, destLon, destName) }
+            )
+            NavRouterProvider.OSRM -> listOf(
+                { fetchOsrmRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchValhallaRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchBRouterRoute(startLat, startLon, destLat, destLon, destName) }
+            )
+            NavRouterProvider.AUTO_MULTI -> listOf(
+                { if (neshanApiKey.isNotBlank()) fetchNeshanRoute(startLat, startLon, destLat, destLon, destName, neshanApiKey) else null },
+                { fetchValhallaRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchOsrmRoute(startLat, startLon, destLat, destLon, destName) },
+                { fetchBRouterRoute(startLat, startLon, destLat, destLon, destName) }
+            )
+        }
+        for (attempt in order) {
+            val res = runCatching { attempt() }.getOrNull()
+            if (res != null && res.first.coordinates.size >= 2) return res
         }
         return null
+    }
+
+    private fun fetchOsrmRoute(
+        startLat: Double,
+        startLon: Double,
+        destLat: Double,
+        destLon: Double,
+        destName: String
+    ): Pair<RouteSummary, String>? {
+        val urls = listOf(
+            "OSRM" to "https://router.project-osrm.org/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true&alternatives=3",
+            "OSM-DE" to "https://routing.openstreetmap.de/routed-car/route/v1/driving/$startLon,$startLat;$destLon,$destLat?overview=full&geometries=geojson&steps=true&alternatives=true"
+        )
+        for ((tag, url) in urls) {
+            val parsed = runCatching {
+                val raw = httpGet(url, 9500)
+                parseOsrmRouteJson(raw, destName)
+            }.getOrNull()
+            if (parsed != null && parsed.coordinates.size >= 2) return parsed to tag
+        }
+        return null
+    }
+
+    private fun fetchValhallaRoute(
+        startLat: Double,
+        startLon: Double,
+        destLat: Double,
+        destLon: Double,
+        destName: String
+    ): Pair<RouteSummary, String>? {
+        val body = """{"locations":[{"lat":$startLat,"lon":$startLon},{"lat":$destLat,"lon":$destLon}],"costing":"auto","alternates":2,"directions_options":{"units":"kilometers","language":"fa-IR"}}"""
+        val raw = httpPostJson("https://valhalla1.openstreetmap.de/route", body, 10_000)
+        val parsed = parseValhallaRouteJson(raw, destName) ?: return null
+        return parsed to "Valhalla OSM"
+    }
+
+    private fun fetchBRouterRoute(
+        startLat: Double,
+        startLon: Double,
+        destLat: Double,
+        destLon: Double,
+        destName: String
+    ): Pair<RouteSummary, String>? {
+        val url = "https://brouter.de/brouter?lonlats=$startLon,$startLat|$destLon,$destLat&profile=car-fast&alternativeidx=0&format=geojson"
+        val raw = httpGet(url, 10_000)
+        val parsed = parseBRouterGeoJson(raw, destName) ?: return null
+        return parsed to "BRouter"
+    }
+
+    private fun fetchNeshanRoute(
+        startLat: Double,
+        startLon: Double,
+        destLat: Double,
+        destLon: Double,
+        destName: String,
+        apiKey: String
+    ): Pair<RouteSummary, String>? {
+        if (apiKey.isBlank()) return null
+        val url = "https://api.neshan.org/v4/direction?type=car&origin=$startLat,$startLon&destination=$destLat,$destLon&alternative=true"
+        val raw = httpGet(url, 9000, extraHeaders = mapOf("Api-Key" to apiKey.trim()))
+        val parsed = parseNeshanRouteJson(raw, destName) ?: return null
+        return parsed to "نشان ایران"
+    }
+
+    /** Pure JSON parser for Valhalla OSM routing responses with Polyline-6 decoding (unit-tested!). */
+    fun parseValhallaRouteJson(rawJson: String, destName: String): RouteSummary? {
+        val root = JSONObject(rawJson)
+        val alts = mutableListOf<RouteAlternative>()
+        fun parseTrip(trip: JSONObject, idx: Int) {
+            val summary = trip.optJSONObject("summary") ?: return
+            val legs = trip.optJSONArray("legs") ?: return
+            if (legs.length() == 0) return
+            val leg = legs.getJSONObject(0)
+            val coords = decodeEncodedPolyline(leg.optString("shape", ""), precision = 1e6)
+            if (coords.size < 2) return
+            val distKm = summary.optDouble("length", 0.0).toFloat()
+            val etaMin = (summary.optDouble("time", 60.0) / 60.0).roundToInt().coerceAtLeast(1)
+            val steps = mutableListOf<RouteStep>()
+            val mans = leg.optJSONArray("maneuvers")
+            if (mans != null) {
+                for (i in 0 until mans.length()) {
+                    val m = mans.getJSONObject(i)
+                    val vType = m.optInt("type", 8)
+                    val (oType, oMod) = mapValhallaManeuverType(vType)
+                    val streetArr = m.optJSONArray("street_names")
+                    val street = if (streetArr != null && streetArr.length() > 0) streetArr.optString(0, "") else ""
+                    val shapeIdx = m.optInt("begin_shape_index", 0).coerceIn(0, coords.lastIndex)
+                    val pt = coords[shapeIdx]
+                    val distM = (m.optDouble("length", 0.0) * 1000.0).roundToInt()
+                    val durS = m.optDouble("time", 0.0).roundToInt()
+                    steps += RouteStep(
+                        instructionEn = m.optString("instruction", NavigationMath.formatManeuverEn(oType, oMod, street)),
+                        instructionFa = NavigationMath.formatManeuverFa(oType, oMod, street, m.optInt("roundabout_exit_count", 0)),
+                        streetName = street.ifBlank { destName },
+                        maneuverType = oType,
+                        maneuverModifier = oMod,
+                        distanceMeters = distM,
+                        durationSec = durS,
+                        lat = pt.first,
+                        lon = pt.second
+                    )
+                }
+            }
+            val label = if (idx == 0) "سریع‌ترین (Valhalla)" else "مسیر جایگزین ${idx + 1}"
+            alts += RouteAlternative(idx, label, distKm, etaMin, coords, steps)
+        }
+
+        root.optJSONObject("trip")?.let { parseTrip(it, 0) }
+        root.optJSONArray("alternates")?.let { arr ->
+            for (i in 0 until minOf(arr.length(), 2)) {
+                arr.optJSONObject(i)?.optJSONObject("trip")?.let { parseTrip(it, i + 1) }
+            }
+        }
+        if (alts.isEmpty()) return null
+        return buildSummaryForAlternative(destName, alts, 0)
+    }
+
+    /** Pure JSON parser for BRouter GeoJSON responses (independent German OSM car router, unit-tested!). */
+    fun parseBRouterGeoJson(rawJson: String, destName: String): RouteSummary? {
+        val root = JSONObject(rawJson)
+        val feats = root.optJSONArray("features") ?: return null
+        if (feats.length() == 0) return null
+        val f0 = feats.getJSONObject(0)
+        val props = f0.optJSONObject("properties") ?: JSONObject()
+        val coordsArr = f0.getJSONObject("geometry").getJSONArray("coordinates")
+        val coords = parseGeoJsonCoords(coordsArr)
+        if (coords.size < 2) return null
+        val distM = props.optString("track-length", "0").toDoubleOrNull() ?: 0.0
+        val totalSec = props.optString("total-time", "60").toDoubleOrNull() ?: 60.0
+        val distKm = (distM / 1000.0).toFloat().coerceAtLeast(0.1f)
+        val etaMin = (totalSec / 60.0).roundToInt().coerceAtLeast(1)
+        val steps = synthesizeTurnsFromPolyline(coords, destName)
+        val alt = RouteAlternative(0, "سریع‌ترین (BRouter)", distKm, etaMin, coords, steps)
+        return buildSummaryForAlternative(destName, listOf(alt), 0)
+    }
+
+    /** Pure JSON parser for Neshan Iran v4 Direction API (Polyline-5 + native Persian steps!). */
+    fun parseNeshanRouteJson(rawJson: String, destName: String): RouteSummary? {
+        val root = JSONObject(rawJson)
+        val routes = root.optJSONArray("routes") ?: return null
+        if (routes.length() == 0) return null
+        val alts = mutableListOf<RouteAlternative>()
+        for (i in 0 until minOf(routes.length(), 3)) {
+            val r = routes.getJSONObject(i)
+            val poly = r.optJSONObject("overview_polyline")?.optString("points", "").orEmpty()
+            val coords = decodeEncodedPolyline(poly, precision = 1e5)
+            if (coords.size < 2) continue
+            val legs = r.optJSONArray("legs") ?: continue
+            if (legs.length() == 0) continue
+            val leg = legs.getJSONObject(0)
+            val distKm = (leg.optJSONObject("distance")?.optDouble("value", 0.0)?.div(1000.0) ?: 0.0).toFloat()
+            val etaMin = ((leg.optJSONObject("duration")?.optDouble("value", 60.0) ?: 60.0) / 60.0).roundToInt().coerceAtLeast(1)
+            val steps = mutableListOf<RouteStep>()
+            val sArr = leg.optJSONArray("steps")
+            if (sArr != null) {
+                for (si in 0 until sArr.length()) {
+                    val st = sArr.getJSONObject(si)
+                    val sloc = st.optJSONArray("start_location")
+                    val sLon = sloc?.optDouble(0, coords.first().second) ?: coords.first().second
+                    val sLat = sloc?.optDouble(1, coords.first().first) ?: coords.first().first
+                    val instrFa = st.optString("instruction", "").ifBlank { "مسیر را ادامه دهید" }
+                    val mod = st.optString("modifier", "straight")
+                    val type = st.optString("type", "turn")
+                    steps += RouteStep(
+                        instructionEn = NavigationMath.formatManeuverEn(type, mod, st.optString("name", "")),
+                        instructionFa = instrFa,
+                        streetName = st.optString("name", "").ifBlank { destName },
+                        maneuverType = type,
+                        maneuverModifier = mod,
+                        distanceMeters = st.optJSONObject("distance")?.optInt("value", 0) ?: 0,
+                        durationSec = st.optJSONObject("duration")?.optInt("value", 0) ?: 0,
+                        lat = sLat,
+                        lon = sLon
+                    )
+                }
+            }
+            val label = if (i == 0) "سریع‌ترین (نشان)" else "مسیر ${i + 1} (نشان)"
+            alts += RouteAlternative(i, label, distKm, etaMin, coords, steps)
+        }
+        if (alts.isEmpty()) return null
+        return buildSummaryForAlternative(destName, alts, 0)
+    }
+
+    /** Decodes Google/Neshan (1e5) or Valhalla (1e6) Encoded Polylines cleanly with zero external dependency. */
+    fun decodeEncodedPolyline(encoded: String, precision: Double = 1e6): List<Pair<Double, Double>> {
+        val poly = ArrayList<Pair<Double, Double>>()
+        var index = 0
+        val len = encoded.length
+        var lat = 0
+        var lng = 0
+        while (index < len) {
+            var b: Int
+            var shift = 0
+            var result = 0
+            do {
+                if (index >= len) break
+                b = encoded[index++].code - 63
+                result = result or ((b and 0x1f) shl shift)
+                shift += 5
+            } while (b >= 0x20)
+            val dlat = if ((result and 1) != 0) (result shr 1).inv() else (result shr 1)
+            lat += dlat
+
+            shift = 0
+            result = 0
+            do {
+                if (index >= len) break
+                b = encoded[index++].code - 63
+                result = result or ((b and 0x1f) shl shift)
+                shift += 5
+            } while (b >= 0x20)
+            val dlng = if ((result and 1) != 0) (result shr 1).inv() else (result shr 1)
+            lng += dlng
+
+            poly += (lat / precision) to (lng / precision)
+        }
+        return poly
+    }
+
+    private fun mapValhallaManeuverType(vType: Int): Pair<String, String> = when (vType) {
+        1, 2, 3 -> "depart" to "straight"
+        4, 5, 6 -> "arrive" to "straight"
+        9 -> "turn" to "slight right"
+        10 -> "turn" to "right"
+        11 -> "turn" to "sharp right"
+        12, 13 -> "turn" to "uturn"
+        14 -> "turn" to "sharp left"
+        15 -> "turn" to "left"
+        16 -> "turn" to "slight left"
+        18, 20 -> "off ramp" to "right"
+        19, 21 -> "off ramp" to "left"
+        25 -> "merge" to "straight"
+        26, 27 -> "roundabout" to "right"
+        else -> "continue" to "straight"
+    }
+
+    private fun synthesizeTurnsFromPolyline(coords: List<Pair<Double, Double>>, destName: String): List<RouteStep> {
+        val steps = mutableListOf<RouteStep>()
+        if (coords.size < 2) return steps
+        steps += RouteStep(
+            instructionEn = "Start along route",
+            instructionFa = "حرکت در مسیر انتخابی",
+            streetName = destName,
+            maneuverType = "depart",
+            maneuverModifier = "straight",
+            distanceMeters = 0,
+            durationSec = 0,
+            lat = coords.first().first,
+            lon = coords.first().second
+        )
+        var accDist = 0.0
+        var prevBrg = NavigationMath.bearingDegrees(coords[0].first, coords[0].second, coords[1].first, coords[1].second)
+        for (i in 1 until coords.lastIndex) {
+            val segLen = NavigationMath.haversineMeters(coords[i - 1].first, coords[i - 1].second, coords[i].first, coords[i].second)
+            accDist += segLen
+            val nextBrg = NavigationMath.bearingDegrees(coords[i].first, coords[i].second, coords[i + 1].first, coords[i + 1].second)
+            val delta = ((nextBrg - prevBrg + 540f) % 360f) - 180f
+            if (kotlin.math.abs(delta) >= 38f && accDist >= 70.0) {
+                val mod = when {
+                    delta > 125f || delta < -125f -> "uturn"
+                    delta >= 55f -> "right"
+                    delta >= 35f -> "slight right"
+                    delta <= -55f -> "left"
+                    else -> "slight left"
+                }
+                steps += RouteStep(
+                    instructionEn = NavigationMath.formatManeuverEn("turn", mod, ""),
+                    instructionFa = NavigationMath.formatManeuverFa("turn", mod, ""),
+                    streetName = destName,
+                    maneuverType = "turn",
+                    maneuverModifier = mod,
+                    distanceMeters = accDist.roundToInt(),
+                    durationSec = (accDist / 12.0).roundToInt(),
+                    lat = coords[i].first,
+                    lon = coords[i].second
+                )
+                accDist = 0.0
+            }
+            prevBrg = nextBrg
+        }
+        steps += RouteStep(
+            instructionEn = "You have arrived",
+            instructionFa = "به مقصد رسیدید",
+            streetName = destName,
+            maneuverType = "arrive",
+            maneuverModifier = "straight",
+            distanceMeters = accDist.roundToInt(),
+            durationSec = (accDist / 12.0).roundToInt(),
+            lat = coords.last().first,
+            lon = coords.last().second
+        )
+        return steps
     }
 
     /** Pure JSON parser for OSRM multi-alternative route responses (unit-tested!). */
@@ -524,13 +850,28 @@ object NavigationRemoteApi {
         return out
     }
 
-    private fun httpGet(urlStr: String, timeoutMs: Int): String {
+    private fun httpGet(urlStr: String, timeoutMs: Int, extraHeaders: Map<String, String> = emptyMap()): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "application/json")
+            extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
         }
+        return BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+    }
+
+    private fun httpPostJson(urlStr: String, jsonBody: String, timeoutMs: Int): String {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
         return BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.WbSunny
@@ -58,6 +59,7 @@ fun StatusBar(
     onToggleBlackout: () -> Unit,
     onToggleTheme: () -> Unit,
     onStartVoice: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
     onOpenKiosk: () -> Unit,
     onEndCall: () -> Unit,
     modifier: Modifier = Modifier
@@ -167,10 +169,24 @@ fun StatusBar(
                             text = "$displaySpd $unit",
                             style = tabularNumberStyle(16f, FontWeight.ExtraBold, p.tx)
                         )
-                        Text(
-                            text = "${state.obd.rpm} RPM",
-                            style = tabularNumberStyle(15f, FontWeight.Bold, p.tx2)
-                        )
+                        if ("rpm" in state.statusBarObdPins) {
+                            Text(
+                                text = "${state.obd.rpm} RPM",
+                                style = tabularNumberStyle(14f, FontWeight.Bold, p.tx2)
+                            )
+                        }
+                        if ("coolant" in state.statusBarObdPins) {
+                            Text(
+                                text = "${state.obd.coolantTempC}°C",
+                                style = tabularNumberStyle(14f, FontWeight.Bold, if (state.obd.coolantTempC > 100) p.heat else p.cool)
+                            )
+                        }
+                        if ("map" in state.statusBarObdPins) {
+                            Text(
+                                text = "${state.obd.mapKpa} kPa",
+                                style = tabularNumberStyle(13f, FontWeight.Bold, p.warn)
+                            )
+                        }
                     }
                 }
             }
@@ -212,6 +228,27 @@ fun StatusBar(
                 }
             }
 
+            // Live Notifications Bell Badge (opens real Notification Center inside PhoneApp!)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (state.liveNotifications.isNotEmpty()) p.cool.copy(alpha = 0.22f) else Color.Transparent)
+                    .clickable { onOpenNotifications() }
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Notifications,
+                    contentDescription = "Notifications",
+                    tint = if (state.liveNotifications.isNotEmpty()) p.cool else p.tx2,
+                    modifier = Modifier.size(17.dp)
+                )
+                if (state.liveNotifications.isNotEmpty()) {
+                    Text("${state.liveNotifications.size}", style = tabularNumberStyle(11f, FontWeight.ExtraBold, p.cool))
+                }
+            }
+
             // Day / Night quick switch
             Icon(
                 imageVector = if (state.darkTheme) Icons.Rounded.NightlightRound else Icons.Rounded.WbSunny,
@@ -242,22 +279,26 @@ fun StatusBar(
                 )
             }
 
-            // Outside Temp
-            Text(
-                text = "${state.climate.outsideTempC}°",
-                style = tabularNumberStyle(14f, FontWeight.SemiBold, p.tx)
-            )
-
-            // Voltage / SOC (emerald green readout matching flagship concept!)
-            val voltCol = when {
-                state.obd.batteryVolts < 11.8f -> p.heat
-                state.obd.batteryVolts < 12.2f -> p.warn
-                else -> p.acc
+            // Outside Temp (pinned option)
+            if ("weather" in state.statusBarObdPins) {
+                Text(
+                    text = "${state.climate.outsideTempC}°",
+                    style = tabularNumberStyle(14f, FontWeight.SemiBold, p.tx)
+                )
             }
-            Text(
-                text = "${"%.1f".format(state.obd.batteryVolts)}V",
-                style = tabularNumberStyle(14f, FontWeight.Bold, voltCol)
-            )
+
+            // Voltage / SOC (pinned option)
+            if ("volts" in state.statusBarObdPins) {
+                val voltCol = when {
+                    state.obd.batteryVolts < 11.8f -> p.heat
+                    state.obd.batteryVolts < 12.2f -> p.warn
+                    else -> p.acc
+                }
+                Text(
+                    text = "${"%.1f".format(state.obd.batteryVolts)}V",
+                    style = tabularNumberStyle(14f, FontWeight.Bold, voltCol)
+                )
+            }
 
             Icon(
                 imageVector = Icons.Rounded.Bluetooth,

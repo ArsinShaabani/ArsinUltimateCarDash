@@ -8,16 +8,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import ir.arsin.ultimatecardash.core.DashAppId
 import ir.arsin.ultimatecardash.core.DashUiState
 import ir.arsin.ultimatecardash.core.DashViewModel
@@ -83,8 +94,9 @@ fun HeadUnitScreen(
 ) {
     val p = LocalDashPalette.current
     val isHud = !state.launcherOpen && state.activeApp == DashAppId.HUD
+    val isCarPlayFullscreen = !state.launcherOpen && state.activeApp == DashAppId.CARPLAY && state.carPlay.airCastFullscreen
     val fullBleed = !state.launcherOpen &&
-        (state.activeApp == DashAppId.NAV || isHud || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
+        (state.activeApp == DashAppId.NAV || isHud || isCarPlayFullscreen || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
 
     Box(
         modifier = Modifier
@@ -142,6 +154,7 @@ fun HeadUnitScreen(
         // Optional Always-Floating On-Screen Haptic Rotary Dials over any non-fullscreen app
         if (state.onScreenKnobsMode == OnScreenKnobsMode.ALWAYS_VISIBLE &&
             !state.videoFullscreen &&
+            !isCarPlayFullscreen &&
             !isHud &&
             !state.launcherOpen
         ) {
@@ -169,13 +182,14 @@ fun HeadUnitScreen(
             )
         }
 
-        // Top StatusBar & Bottom Bar (hidden only during fullscreen video or Night HUD projection)
-        if (!state.videoFullscreen && !isHud) {
+        // Top StatusBar & Bottom Bar (hidden only during fullscreen video, fullscreen AirPlay/Miracast, or Night HUD)
+        if (!state.videoFullscreen && !isCarPlayFullscreen && !isHud) {
             StatusBar(
                 state = state,
                 onToggleBlackout = { vm.toggleScreenBlackout() },
                 onToggleTheme = { vm.setDarkTheme(!state.darkTheme) },
                 onStartVoice = { vm.startVoiceAssistant() },
+                onOpenNotifications = { vm.openApp(DashAppId.PHONE) },
                 onOpenKiosk = { vm.openApp(DashAppId.SETTINGS) },
                 onEndCall = { vm.endPhoneCall() },
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -247,6 +261,50 @@ fun HeadUnitScreen(
                     .align(Alignment.TopCenter)
                     .padding(top = 48.dp)
             )
+        }
+
+        // Live Incoming Phone Notification Banner (WhatsApp, Telegram, SMS, Calls — with 1-tap Persian TTS!)
+        state.incomingNotification?.let { notif ->
+            if (!isHud && !isCarPlayFullscreen) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    DashCard(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 48.dp)
+                            .width(440.dp),
+                        radius = 20.dp,
+                        topAccentBar = p.cool,
+                        borderColor = p.cool.copy(alpha = 0.6f),
+                        onClick = { vm.openApp(DashAppId.PHONE); vm.dismissIncomingNotification() }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.NotificationsActive, null, tint = p.cool, modifier = Modifier.size(22.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${notif.appName} · ${notif.title}", color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (notif.body.isNotBlank()) {
+                                    Text(notif.body, color = p.tx2, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Icon(
+                                Icons.Rounded.VolumeUp,
+                                contentDescription = "Read aloud",
+                                tint = p.acc,
+                                modifier = Modifier.size(22.dp).clickable { vm.readNotificationAloud(notif) }
+                            )
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Dismiss",
+                                tint = p.tx2,
+                                modifier = Modifier.size(20.dp).clickable { vm.dismissIncomingNotification() }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Voice Assistant Banner ("Hey Arsin" Zero-Beep Engine)

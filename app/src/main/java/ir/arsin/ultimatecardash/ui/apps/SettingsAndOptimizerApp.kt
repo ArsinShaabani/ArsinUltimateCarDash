@@ -1,6 +1,7 @@
 package ir.arsin.ultimatecardash.ui.apps
 
 import android.app.Activity
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,17 +26,30 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import ir.arsin.ultimatecardash.core.CockpitLayoutTheme
+import ir.arsin.ultimatecardash.core.NavRouterProvider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -80,11 +94,11 @@ import ir.arsin.ultimatecardash.ui.chrome.DashPill
 @Composable
 fun SettingsAndOptimizerApp(state: DashUiState, vm: DashViewModel, activity: Activity) {
     val p = LocalDashPalette.current
-    var activeTab by remember { mutableIntStateOf(0) }
+    var activeTab by remember { mutableIntStateOf(1) } // Default directly to Visual Theme Studio & Font/Admin Controls!
 
     val tabs = listOf(
+        Triple(1, Icons.Rounded.Palette, tr("Themes, Font & Admin", "گالری تم، فونت و مدیریت")),
         Triple(0, Icons.Rounded.Extension, tr("Add-On Modules", "ماژول‌های اختیاری")),
-        Triple(1, Icons.Rounded.Palette, tr("Cockpit & Style", "ظاهر و ولوم صفحه")),
         Triple(2, Icons.Rounded.AutoAwesome, tr("Smart Car Rules", "قوانین هوشمند")),
         Triple(3, Icons.Rounded.Lock, tr("Car Lock & Kiosk", "قفل خودرو و کیوسک")),
         Triple(4, Icons.Rounded.Bolt, tr("Debloat & Turbo", "سبک‌سازی اندروید")),
@@ -212,9 +226,141 @@ private fun CockpitAndStyleTab(state: DashUiState, vm: DashViewModel) {
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(tr("Cockpit Style, On-Screen Knobs & Themes", "شخصی‌سازی داشبورد، ولوم صفحه و رنگ‌ها"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("گالری تم‌های داشبورد (الهام از StradaOS · ۶ چیدمان زنده)", color = p.tx, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+
+                // 2x3 Visual Theme Gallery Grid with Live Miniature Graphic Previews!
+                val allThemes = CockpitLayoutTheme.entries
+                allThemes.chunked(3).forEach { rowThemes ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rowThemes.forEach { th ->
+                            val sel = state.cockpitTheme == th
+                            val thCol = Color(th.badgeColorHex)
+                            DashCard(
+                                modifier = Modifier.weight(1f).height(124.dp),
+                                radius = 18.dp,
+                                borderColor = if (sel) thCol else Color.White.copy(alpha = 0.08f),
+                                topAccentBar = if (sel) thCol else null,
+                                onClick = { vm.setCockpitTheme(th) }
+                            ) {
+                                Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                                    // Miniature graphical wireframe preview of each cockpit layout!
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(54.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF070A0F))
+                                    ) {
+                                        ThemeMiniPreviewCanvas(theme = th, accent = thCol, modifier = Modifier.fillMaxSize())
+                                        if (sel) {
+                                            Icon(
+                                                Icons.Rounded.CheckCircle,
+                                                null,
+                                                tint = thCol,
+                                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Column {
+                                        Text(th.labelFa, color = if (sel) thCol else p.tx, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                        Text(th.subtitleFa, color = p.tx2, fontSize = 9.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Global System Font Size & Touch Scale (Safe Driving Legibility!)
+                DashCard(backgroundColor = p.track.copy(alpha = 0.65f), radius = 18.dp, topAccentBar = p.cool) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.FormatSize, null, tint = p.cool, modifier = Modifier.size(20.dp))
+                                Text("اندازه فونت کل سیستم و درشتی گزینه‌ها هنگام رانندگی", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text("\u2066${(state.uiFontScale * 100).toInt()}%\u2069", style = tabularNumberStyle(14f, FontWeight.ExtraBold, p.acc))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("فشرده 95%" to 0.95f, "استاندارد 100%" to 1.0f, "درشت رانندگی 115%" to 1.15f, "خیلی درشت 130%" to 1.30f).forEach { (lbl, sc) ->
+                                val active = kotlin.math.abs(state.uiFontScale - sc) < 0.04f
+                                DashActionButton(label = lbl, accent = active, height = 36.dp, modifier = Modifier.weight(1f), onClick = { vm.setUiFontScale(sc) })
+                            }
+                        }
+                        Slider(
+                            value = state.uiFontScale,
+                            onValueChange = { vm.setUiFontScale(it) },
+                            valueRange = 0.85f..1.40f,
+                            colors = SliderDefaults.colors(thumbColor = p.acc, activeTrackColor = p.acc, inactiveTrackColor = p.card)
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("درشتی دکمه‌ها:", color = p.tx2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            listOf("عادی 100%" to 1.0f, "درشت لمسی 110%" to 1.10f, "فوق‌درشت 120%" to 1.20f).forEach { (lbl, sc) ->
+                                val active = kotlin.math.abs(state.uiTouchScale - sc) < 0.04f
+                                DashActionButton(label = lbl, accent = active, height = 34.dp, modifier = Modifier.weight(1f), onClick = { vm.setUiTouchScale(sc) })
+                            }
+                        }
+                    }
+                }
+
+                // Admin Controls: Pin up to 4 Live OBD Metrics to Top StatusBar + JSON Backup/Restore!
+                DashCard(backgroundColor = p.track.copy(alpha = 0.55f), radius = 18.dp, topAccentBar = p.warn) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("تنظیمات مدیریتی نوار بالا (پین تا ۴ شاخص OBD) + بکاپ آفلاین", color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("rpm" to "دور موتور RPM", "coolant" to "دمای آب °C", "volts" to "ولتاژ باتری", "map" to "بوست MAP", "weather" to "دمای هوا").forEach { (key, lbl) ->
+                                val pinned = key in state.statusBarObdPins
+                                DashPill(
+                                    text = lbl,
+                                    backgroundColor = if (pinned) p.accSoft else p.card,
+                                    foregroundColor = if (pinned) p.acc else p.tx2,
+                                    onClick = { vm.toggleStatusBarObdPin(key) }
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DashActionButton(label = "ذخیره بکاپ کل تنظیمات (JSON)", icon = Icons.Rounded.Save, accent = true, height = 38.dp, modifier = Modifier.weight(1f), onClick = { vm.exportSettingsBackupToFile() })
+                            DashActionButton(label = "بازیابی از فایل بکاپ", height = 38.dp, modifier = Modifier.weight(1f), onClick = { vm.importSettingsBackupFromFile() })
+                        }
+                    }
+                }
+
+                // 5-Provider Routing Engine Selector + Free Neshan Iran API Key
+                DashCard(backgroundColor = p.track.copy(alpha = 0.55f), radius = 18.dp, topAccentBar = p.acc) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("موتور مسیریابی ۵-منبعه (رفع دائمی خطای سرور OSRM)", color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            NavRouterProvider.entries.forEach { rp ->
+                                val sel = state.navRouterProvider == rp
+                                DashActionButton(
+                                    label = rp.name.replace("_MULTI", ""),
+                                    accent = sel,
+                                    height = 34.dp,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { vm.setNavRouterProvider(rp) }
+                                )
+                            }
+                        }
+                        var neshanKeyInput by remember(state.neshanApiKey) { mutableStateOf(state.neshanApiKey) }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = neshanKeyInput,
+                                onValueChange = { neshanKeyInput = it },
+                                label = { Text("کلید API رایگان نشان ایران (اختیاری — برای ترافیک و مسیریابی بومی ایران)", color = p.tx2, fontSize = 11.sp) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
+                                modifier = Modifier.weight(1f)
+                            )
+                            DashActionButton(label = "ذخیره", accent = true, height = 46.dp, onClick = { vm.setNeshanApiKey(neshanKeyInput) })
+                        }
+                    }
+                }
+            }
+        }
 
         // 6 Bespoke Accent Swatches
         Text(tr("Accent Color Palette", "تم رنگی نئون داشبورد"), color = p.tx2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -696,6 +842,51 @@ private fun AppUpdatesOtaTab(state: DashUiState, vm: DashViewModel, activity: Ac
                     height = 40.dp,
                     onClick = { vm.backupAndMigrateLegacyApk() }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeMiniPreviewCanvas(theme: CockpitLayoutTheme, accent: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.padding(6.dp)) {
+        val w = size.width; val h = size.height
+        val cardCol = Color(0xFF1A222D)
+        when (theme) {
+            CockpitLayoutTheme.GODWIT_CNC -> {
+                drawCircle(accent, radius = h * 0.36f, center = Offset(w * 0.16f, h * 0.5f), style = Stroke(3.2f))
+                drawCircle(Color(0xFF48E6FE), radius = h * 0.36f, center = Offset(w * 0.84f, h * 0.5f), style = Stroke(3.2f))
+                drawRoundRect(cardCol, Offset(w * 0.32f, h * 0.12f), Size(w * 0.36f, h * 0.76f), CornerRadius(8f, 8f))
+                drawCircle(accent, radius = h * 0.22f, center = Offset(w * 0.5f, h * 0.5f), style = Stroke(2.5f))
+            }
+            CockpitLayoutTheme.STRADA_ARCO -> {
+                drawRoundRect(cardCol, Offset(w * 0.04f, h * 0.14f), Size(w * 0.26f, h * 0.72f), CornerRadius(8f, 8f))
+                drawRoundRect(cardCol, Offset(w * 0.70f, h * 0.14f), Size(w * 0.26f, h * 0.72f), CornerRadius(8f, 8f))
+                drawArc(accent, 140f, 260f, false, Offset(w * 0.36f, h * 0.10f), Size(w * 0.28f, h * 0.80f), style = Stroke(4f))
+            }
+            CockpitLayoutTheme.CRISTAL_GLASS -> {
+                drawLine(accent, Offset(w * 0.5f, h), Offset(w * 0.5f, h * 0.45f), 4f)
+                drawLine(accent, Offset(w * 0.5f, h * 0.45f), Offset(w * 0.65f, 0f), 4f)
+                drawRoundRect(cardCol.copy(alpha = 0.85f), Offset(w * 0.05f, h * 0.15f), Size(w * 0.30f, h * 0.70f), CornerRadius(8f, 8f))
+                drawRoundRect(cardCol.copy(alpha = 0.85f), Offset(w * 0.65f, h * 0.15f), Size(w * 0.30f, h * 0.70f), CornerRadius(8f, 8f))
+            }
+            CockpitLayoutTheme.CARBONO_CAR -> {
+                drawRoundRect(cardCol, Offset(w * 0.04f, h * 0.12f), Size(w * 0.28f, h * 0.76f), CornerRadius(8f, 8f))
+                drawRoundRect(accent.copy(alpha = 0.3f), Offset(w * 0.40f, h * 0.10f), Size(w * 0.20f, h * 0.80f), CornerRadius(12f, 12f))
+                drawRoundRect(accent, Offset(w * 0.40f, h * 0.10f), Size(w * 0.20f, h * 0.80f), CornerRadius(12f, 12f), style = Stroke(2f))
+                drawRoundRect(cardCol, Offset(w * 0.68f, h * 0.12f), Size(w * 0.28f, h * 0.76f), CornerRadius(8f, 8f))
+            }
+            CockpitLayoutTheme.AURORA_CLOCK -> {
+                drawRect(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.38f), Color(0xFF0A0D14))))
+                drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(w * 0.08f, h * 0.26f), Size(w * 0.34f, h * 0.42f), CornerRadius(6f, 6f))
+                drawRoundRect(cardCol, Offset(w * 0.52f, h * 0.12f), Size(w * 0.42f, h * 0.34f), CornerRadius(6f, 6f))
+                drawRoundRect(cardCol, Offset(w * 0.52f, h * 0.54f), Size(w * 0.42f, h * 0.34f), CornerRadius(6f, 6f))
+            }
+            CockpitLayoutTheme.EXECUTIVE_SPLIT -> {
+                drawRoundRect(cardCol, Offset(w * 0.04f, h * 0.10f), Size(w * 0.44f, h * 0.80f), CornerRadius(10f, 10f))
+                drawLine(accent, Offset(w * 0.08f, h * 0.16f), Offset(w * 0.44f, h * 0.16f), 3f)
+                drawRoundRect(cardCol, Offset(w * 0.54f, h * 0.10f), Size(w * 0.42f, h * 0.36f), CornerRadius(8f, 8f))
+                drawRoundRect(cardCol, Offset(w * 0.54f, h * 0.54f), Size(w * 0.42f, h * 0.36f), CornerRadius(8f, 8f))
             }
         }
     }

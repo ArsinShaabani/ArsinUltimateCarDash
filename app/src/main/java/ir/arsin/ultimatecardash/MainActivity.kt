@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
             ArsinDashTheme(
                 dark = uiState.darkTheme,
                 accentPreset = uiState.accentPreset,
-                persian = uiState.persian
+                persian = uiState.persian,
+                fontScaleMultiplier = uiState.uiFontScale,
+                uiDensityMultiplier = uiState.uiTouchScale
             ) {
                 HeadUnitScreen(
                     state = uiState,
@@ -135,7 +137,9 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CAMERA,
-            Manifest.permission.READ_CONTACTS
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.CALL_PHONE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             needed += Manifest.permission.READ_MEDIA_AUDIO

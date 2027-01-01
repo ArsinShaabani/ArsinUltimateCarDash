@@ -24,8 +24,8 @@ android {
         applicationId = "ir.arsin.ultimatecardash"
         minSdk = 26 // Android 8.0 Oreo — wide compatibility with Chinese aftermarket head units
         targetSdk = 35
-        versionCode = 310
-        versionName = "3.1.0"
+        versionCode = 320
+        versionName = "3.2.0"
 
         buildConfigField("String", "CARTO_BASEMAPS_KEY", "\"$cartoApiKey\"")
 

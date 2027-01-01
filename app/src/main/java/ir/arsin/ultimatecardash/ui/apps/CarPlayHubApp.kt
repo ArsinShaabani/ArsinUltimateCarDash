@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.SignalCellular4Bar
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
@@ -92,6 +95,56 @@ fun CarPlayHubApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val cp = state.carPlay
 
+    // Edge-to-Edge True Fullscreen Mode for AirPlay Pro / Live Cast!
+    if (cp.airCastFullscreen) {
+        val liveBitmap = remember(cp.liveCastFrameSeq) {
+            cp.liveCastFrameBytes?.let { bytes ->
+                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            }
+        }
+        val qrBitmap = remember(cp.airCastUrl) { generateQrCodeBitmap(cp.airCastUrl, 320) }
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            if (liveBitmap != null) {
+                Image(
+                    bitmap = liveBitmap.asImageBitmap(),
+                    contentDescription = "AirPlay Pro Fullscreen Cast",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(
+                        modifier = Modifier.size(210.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).padding(10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (qrBitmap != null) {
+                            Image(bitmap = qrBitmap.asImageBitmap(), contentDescription = "QR", modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                    Text("حالت تمام‌صفحه AirPlay Pro آماده دریافت تصویر/ویدیو است", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(cp.airCastUrl, style = tabularNumberStyle(13f, FontWeight.Bold, p.cool))
+                }
+            }
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DashPill(
+                    text = "خروج از تمام‌صفحه",
+                    icon = Icons.Rounded.FullscreenExit,
+                    backgroundColor = Color.Black.copy(alpha = 0.78f),
+                    foregroundColor = Color.White,
+                    borderColor = p.cool.copy(alpha = 0.65f),
+                    onClick = { vm.toggleAirCastFullscreen(false) }
+                )
+            }
+        }
+        return
+    }
+
     Row(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -124,6 +177,7 @@ fun CarPlayHubApp(state: DashUiState, vm: DashViewModel) {
                         CarPlayMode.NATIVE_CHIP -> p.acc
                         CarPlayMode.USB_CARLINKIT -> p.cool
                         CarPlayMode.WIRELESS_AIRCAST -> Color(0xFFA855F7)
+                        CarPlayMode.MIRACAST_MIRROR -> p.warn
                     }
                     DashCard(
                         modifier = Modifier.weight(1f).height(58.dp),
@@ -133,23 +187,24 @@ fun CarPlayHubApp(state: DashUiState, vm: DashViewModel) {
                         onClick = { vm.setCarPlayMode(m) }
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Icon(
                                 imageVector = when (m) {
                                     CarPlayMode.NATIVE_CHIP -> Icons.Rounded.Memory
                                     CarPlayMode.USB_CARLINKIT -> Icons.Rounded.Usb
                                     CarPlayMode.WIRELESS_AIRCAST -> Icons.Rounded.Wifi
+                                    CarPlayMode.MIRACAST_MIRROR -> Icons.Rounded.ScreenShare
                                 },
                                 contentDescription = null,
                                 tint = if (sel) accent else p.tx2,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(m.labelFa, color = if (sel) p.tx else p.tx2, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                                Text(m.labelEn, color = p.tx2, fontSize = 9.sp, maxLines = 1)
+                                Text(m.labelFa, color = if (sel) p.tx else p.tx2, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                                Text(m.labelEn, color = p.tx2, fontSize = 8.sp, maxLines = 1)
                             }
                         }
                     }
@@ -164,7 +219,7 @@ fun CarPlayHubApp(state: DashUiState, vm: DashViewModel) {
 
             // محتوای اصلی هر حالت
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // پنل زنده CarPlay / استریم / AirCast
+                // پنل زنده CarPlay / استریم / AirCast / Miracast
                 DashCard(
                     modifier = Modifier.weight(1.35f).fillMaxHeight(),
                     radius = 24.dp,
@@ -172,12 +227,14 @@ fun CarPlayHubApp(state: DashUiState, vm: DashViewModel) {
                         CarPlayMode.NATIVE_CHIP -> p.acc
                         CarPlayMode.USB_CARLINKIT -> p.cool
                         CarPlayMode.WIRELESS_AIRCAST -> Color(0xFFA855F7)
+                        CarPlayMode.MIRACAST_MIRROR -> p.warn
                     }
                 ) {
                     when (cp.mode) {
                         CarPlayMode.NATIVE_CHIP -> NativeChipCarPlayStage(state, vm)
                         CarPlayMode.USB_CARLINKIT -> CarlinkitNativeH264Stage(state, vm)
                         CarPlayMode.WIRELESS_AIRCAST -> WirelessAirCastStage(state, vm)
+                        CarPlayMode.MIRACAST_MIRROR -> MiracastMirrorStage(state, vm)
                     }
                 }
 
@@ -469,6 +526,12 @@ private fun WirelessAirCastStage(state: DashUiState, vm: DashViewModel) {
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DashActionButton(
+                    label = "تمام‌صفحه",
+                    icon = Icons.Rounded.Fullscreen,
+                    height = 38.dp,
+                    onClick = { vm.toggleAirCastFullscreen(true) }
+                )
                 if (liveBitmap != null) {
                     DashActionButton(label = "بستن تصویر", height = 38.dp, onClick = { vm.clearAirCastFrame() })
                 }
@@ -498,14 +561,25 @@ private fun WirelessAirCastStage(state: DashUiState, vm: DashViewModel) {
                     bitmap = liveBitmap.asImageBitmap(),
                     contentDescription = "Live iPhone Cast",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().clickable { vm.toggleAirCastFullscreen(true) }
                 )
-                DashPill(
-                    text = "LIVE CAST · ${cp.airCastConnectedClient ?: "iPhone"}",
-                    backgroundColor = Color.Black.copy(alpha = 0.72f),
-                    foregroundColor = p.acc,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
-                )
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DashPill(
+                        text = "تمام‌صفحه",
+                        icon = Icons.Rounded.Fullscreen,
+                        backgroundColor = p.cool,
+                        foregroundColor = Color.Black,
+                        onClick = { vm.toggleAirCastFullscreen(true) }
+                    )
+                    DashPill(
+                        text = "LIVE CAST · ${cp.airCastConnectedClient ?: "iPhone"}",
+                        backgroundColor = Color.Black.copy(alpha = 0.72f),
+                        foregroundColor = p.acc
+                    )
+                }
             }
         } else {
             // نمایش QR Code قابل اسکن + امکانات واقعی AirPlay Pro
@@ -592,6 +666,99 @@ private fun WirelessAirCastStage(state: DashUiState, vm: DashViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MiracastMirrorStage(state: DashUiState, vm: DashViewModel) {
+    val p = LocalDashPalette.current
+    val cp = state.carPlay
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(18.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.ScreenShare, null, tint = p.warn, modifier = Modifier.size(28.dp))
+                Column {
+                    Text("حالت ۴: میرورکست (Miracast) و آینه‌سازی صفحه گوشی", color = p.tx, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(cp.miracastStatus, color = p.cool, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            DashActionButton(
+                label = if (cp.miracastScanning) "در حال اسکن..." else "اسکن Wi-Fi Direct",
+                icon = Icons.Rounded.Wifi,
+                accent = true,
+                height = 38.dp,
+                onClick = { vm.scanMiracastPeers() }
+            )
+        }
+
+        DashCard(radius = 18.dp, backgroundColor = Color(0xFF0A0E14), modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("اتصال مستقیم و بدون اینترنت Miracast / Smart View / Wireless Display:", color = p.warn, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("۱. برای آینه‌سازی کامل صفحه گوشی اندروید (سامسونگ Smart View، شیائومی Cast، پیکسل)، دکمه «باز کردن Miracast سیستم» را بزنید یا اسکن Wi-Fi Direct را اجرا کنید.", color = p.tx, fontSize = 11.sp)
+                Text("۲. همچنین برای پخش تمام‌صفحه بدون نیاز به Miracast سخت‌افزاری، می‌توانید از AirPlay Pro در حالت تمام‌صفحه استفاده کنید.", color = p.tx2, fontSize = 11.sp)
+
+                if (cp.miracastPeers.isNotEmpty()) {
+                    Text("دستگاه‌های Wi-Fi Direct شناسایی‌شده:", color = p.acc, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    cp.miracastPeers.forEach { peer ->
+                        DashPill(peer, p.accSoft, p.acc, icon = Icons.Rounded.ScreenShare)
+                    }
+                }
+
+                // پل ۱-لمسی به برنامه‌های اختیاری نصب‌شده توسط کاربر (مثل DiPlay یا Open Headunit)
+                if (cp.externalCarPlayAppPkg != null || cp.externalAndroidAutoPkg != null || cp.thirdPartyAirPlayPkg != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("اپلیکیشن‌های آینه‌سازی / پروجکشن نصب‌شده روی این دستگاه:", color = p.cool, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        cp.externalCarPlayAppPkg?.let { pkg ->
+                            DashActionButton(
+                                label = "اجرای ${cp.externalCarPlayAppName}",
+                                accent = true,
+                                height = 38.dp,
+                                onClick = { vm.launchExternalProjectionApp(pkg, cp.externalCarPlayAppName ?: "DiPlay") }
+                            )
+                        }
+                        cp.externalAndroidAutoPkg?.let { pkg ->
+                            DashActionButton(
+                                label = "اجرای ${cp.externalAndroidAutoName}",
+                                accent = true,
+                                height = 38.dp,
+                                onClick = { vm.launchExternalProjectionApp(pkg, cp.externalAndroidAutoName ?: "Android Auto") }
+                            )
+                        }
+                        cp.thirdPartyAirPlayPkg?.let { pkg ->
+                            DashActionButton(
+                                label = "اجرای ${cp.thirdPartyAirPlayName}",
+                                height = 38.dp,
+                                onClick = { vm.launchExternalProjectionApp(pkg, cp.thirdPartyAirPlayName ?: "AirPlay") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            DashActionButton(
+                label = "باز کردن Miracast / Wireless Display سیستم",
+                icon = Icons.Rounded.ScreenShare,
+                accent = true,
+                modifier = Modifier.weight(1f),
+                onClick = { vm.openWirelessDisplayCast() }
+            )
+            DashActionButton(
+                label = "حالت تمام‌صفحه AirPlay Pro",
+                icon = Icons.Rounded.Fullscreen,
+                modifier = Modifier.weight(0.8f),
+                onClick = {
+                    vm.setCarPlayMode(CarPlayMode.WIRELESS_AIRCAST)
+                    vm.toggleAirCastFullscreen(true)
+                }
+            )
         }
     }
 }

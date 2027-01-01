@@ -305,9 +305,64 @@ data class VehicleBodyState(
 
 enum class CarPlayMode(val id: String, val labelFa: String, val labelEn: String) {
     NATIVE_CHIP("native", "مانیتور دارای چیپ (ZLINK / TLink)", "Native MFi Chip (ZLINK / TLink)"),
-    USB_CARLINKIT("carlinkit", "بدون چیپ + دانگل Carlinkit (بومی H.264)", "No-Chip + Carlinkit USB (Native H.264)"),
-    WIRELESS_AIRCAST("aircast", "بی‌سیم بدون چیپ و بدون دانگل (AirCast)", "Zero-Chip Wireless AirCast + CarPlay UI")
+    USB_CARLINKIT("carlinkit", "دانگل Carlinkit (بومی H.264)", "Carlinkit USB (Native H.264)"),
+    WIRELESS_AIRCAST("aircast", "AirPlay Pro (بدون چیپ)", "Zero-Chip AirPlay Pro + Cast"),
+    MIRACAST_MIRROR("miracast", "میرورکست و آینه‌سازی صفحه", "Miracast & Wi-Fi Direct Mirror")
 }
+
+/** StradaOS-inspired visual cockpit layout themes selectable from the live Theme Gallery */
+enum class CockpitLayoutTheme(
+    val id: String,
+    val labelEn: String,
+    val labelFa: String,
+    val subtitleFa: String,
+    val badgeColorHex: Long
+) {
+    GODWIT_CNC("godwit_cnc", "Godwit CNC Dials", "کاکپیت CNC ۲۴-نگینه", "دو ولوم چرخان ۲۴-نگینه + سرعت‌سنج + مینی‌مپ زنده", 0xFF7BC96A),
+    STRADA_ARCO("strada_arco", "Arco Sport Trail", "آرکو اسپرت (الهام از StradaOS)", "سرعت‌سنج کمان نوری بزرگ در مرکز + کارت‌های شیشه‌ای", 0xFF48E6FE),
+    CRISTAL_GLASS("cristal_glass", "Cristal Full-Map", "کریستال نقشه تمام‌صفحه", "مسیر زنده در پس‌زمینه زیر کارت‌های شیشه‌ای شناور", 0xFF38BDF8),
+    CARBONO_CAR("carbono_car", "Carbono Telemetry", "کاربونو تله‌متری خودرو", "نمای زنده بدنه ۲۰۶ و سنسورهای موتور، باتری و باد", 0xFFFF9800),
+    AURORA_CLOCK("aurora_clock", "Aurora Minimal", "شفق مینیمال و ساعت درشت", "پس‌زمینه شفق قطبی + ساعت بزرگ و موزیک خوانا در شب", 0xFFA855F7),
+    EXECUTIVE_SPLIT("executive_split", "Executive Big-Font", "اسپلیت درشت رانندگی", "کارت‌های فوق‌درشت ۲-ستونه با حداقل حواس‌پرتی در جاده", 0xFF10B981);
+
+    companion object {
+        fun fromId(id: String): CockpitLayoutTheme = entries.firstOrNull { it.id == id } ?: GODWIT_CNC
+    }
+}
+
+/** Selectable 5-Provider Automotive Routing Engine (never stuck on a single blocked OSRM server!) */
+enum class NavRouterProvider(val id: String, val labelFa: String, val labelEn: String) {
+    AUTO_MULTI("auto", "خودکار ۵-موتوره (Valhalla + BRouter + OSRM + نشان)", "Auto 5-Engine Fallback"),
+    VALHALLA("valhalla", "Valhalla OSM (پیشنهادی · بدون نیاز به OSRM)", "Valhalla OSM"),
+    BROUTER("brouter", "BRouter آلمان (بسیار پایدار)", "BRouter Fast Car"),
+    OSRM("osrm", "OSRM کلاسیک + سرور آلمان", "OSRM Classic"),
+    NESHAN("neshan", "نشان ایران (با کلید API رایگان نشان)", "Neshan Iran API");
+
+    companion object {
+        fun fromId(id: String): NavRouterProvider = entries.firstOrNull { it.id == id } ?: AUTO_MULTI
+    }
+}
+
+@Immutable
+data class CallLogEntry(
+    val name: String,
+    val number: String,
+    val type: Int, // 1=Incoming, 2=Outgoing, 3=Missed
+    val timeLabel: String,
+    val durationSec: Int
+)
+
+@Immutable
+data class LiveNotificationItem(
+    val key: String,
+    val packageName: String,
+    val appName: String,
+    val title: String,
+    val body: String,
+    val timeLabel: String,
+    val postTimeMs: Long,
+    val isCall: Boolean = false
+)
 
 @Immutable
 data class CarPlayHubState(
@@ -316,6 +371,14 @@ data class CarPlayHubState(
     val nativeAppPackage: String? = null,
     val thirdPartyAirPlayName: String? = null,
     val thirdPartyAirPlayPkg: String? = null,
+    val externalCarPlayAppName: String? = null,
+    val externalCarPlayAppPkg: String? = null,
+    val externalAndroidAutoName: String? = null,
+    val externalAndroidAutoPkg: String? = null,
+    val miracastPeers: List<String> = emptyList(),
+    val miracastScanning: Boolean = false,
+    val miracastStatus: String = "آماده اتصال بی‌سیم Miracast / Wi-Fi Direct",
+    val airCastFullscreen: Boolean = false,
     val carlinkitConnected: Boolean = false,
     val carlinkitDeviceInfo: String = "دانگل متصل نیست (VID 0x1314)",
     val carlinkitStreaming: Boolean = false,
@@ -975,6 +1038,10 @@ data class ContactEntry(
 data class DashUiState(
     val darkTheme: Boolean = true,
     val accentPreset: DashAccentPreset = DashAccentPreset.EMERALD,
+    val cockpitTheme: CockpitLayoutTheme = CockpitLayoutTheme.GODWIT_CNC,
+    val uiFontScale: Float = 1.08f,
+    val uiTouchScale: Float = 1.0f,
+    val statusBarObdPins: Set<String> = setOf("rpm", "volts", "weather"),
     val persian: Boolean = false,
     val metricUnits: Boolean = true,
     val onScreenKnobsMode: OnScreenKnobsMode = OnScreenKnobsMode.PINNED_COCKPIT,
@@ -1068,6 +1135,9 @@ data class DashUiState(
     val map3dTilt: Boolean = true,
     val navMapStyle: NavMapStyle = NavMapStyle.CARTO_DARK_3D,
     val nav3dBuildingsEnabled: Boolean = true,
+    val navRouterProvider: NavRouterProvider = NavRouterProvider.AUTO_MULTI,
+    val neshanApiKey: String = "",
+    val lastRouteProviderUsed: String = "",
     val mapStyleDarkAuto: Boolean = true,
     val offlineTilesPath: String = "",
     val cartoApiKeyOverride: String = "",
@@ -1082,6 +1152,11 @@ data class DashUiState(
     val shipTargets: List<RadarTarget> = emptyList(),
     val contacts: List<ContactEntry> = defaultContacts(),
     val contactsLoadedFromDevice: Boolean = false,
+    val callLog: List<CallLogEntry> = emptyList(),
+    val callLogLoaded: Boolean = false,
+    val liveNotifications: List<LiveNotificationItem> = emptyList(),
+    val incomingNotification: LiveNotificationItem? = null,
+    val notificationAccessGranted: Boolean = false,
     val inCallName: String? = null,
     val inCallSeconds: Int = 0,
     val activeCameraSlot: Int = 0, // 0=Rear, 1=Front, 2=Left, 3=Right

@@ -688,6 +688,26 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                                 }
                             )
                         }
+
+                        Spacer(Modifier.height(4.dp))
+                        Text("موتور مسیریاب (${state.lastRouteProviderUsed.ifBlank { "۵-موتوره خودکار" }})", color = p.warn, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(ir.arsin.ultimatecardash.core.NavRouterProvider.entries) { rp ->
+                                val sel = state.navRouterProvider == rp
+                                DashPill(
+                                    text = when (rp) {
+                                        ir.arsin.ultimatecardash.core.NavRouterProvider.AUTO_MULTI -> "خودکار ۵-موتوره"
+                                        ir.arsin.ultimatecardash.core.NavRouterProvider.VALHALLA -> "Valhalla"
+                                        ir.arsin.ultimatecardash.core.NavRouterProvider.BROUTER -> "BRouter"
+                                        ir.arsin.ultimatecardash.core.NavRouterProvider.OSRM -> "OSRM"
+                                        ir.arsin.ultimatecardash.core.NavRouterProvider.NESHAN -> "نشان"
+                                    },
+                                    backgroundColor = if (sel) p.warn else p.track,
+                                    foregroundColor = if (sel) Color.Black else p.tx,
+                                    onClick = { vm.setNavRouterProvider(rp) }
+                                )
+                            }
+                        }
                     }
                 }
             }

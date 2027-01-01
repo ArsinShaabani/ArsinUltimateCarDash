@@ -1,5 +1,8 @@
 package ir.arsin.ultimatecardash.ui.apps
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,13 +26,25 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.CallMade
+import androidx.compose.material.icons.rounded.CallMissed
+import androidx.compose.material.icons.rounded.CallReceived
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +52,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyRow
@@ -181,6 +199,18 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     var dialNumber by remember { mutableStateOf("") }
     var searchContact by remember { mutableStateOf("") }
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Contacts, 1=Call Log, 2=Live Notifications
+
+    val phonePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        vm.refreshDeviceContacts()
+    }
+
+    LaunchedEffect(Unit) {
+        vm.refreshDeviceContacts()
+    }
+
     val filteredContacts = remember(state.contacts, searchContact) {
         val q = searchContact.trim().lowercase()
         if (q.isBlank()) state.contacts
@@ -191,69 +221,234 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Real Device Contacts + Roadside Emergency + Native Head Unit Bluetooth Phone Bridge
-        DashCard(modifier = Modifier.weight(1.1f).fillMaxHeight(), radius = 24.dp, topAccentBar = p.acc) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text(tr("Phone & Contacts", "تلفن و مخاطبین واقعی"), color = p.tx, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            if (state.contactsLoadedFromDevice) "${state.contacts.size} مخاطب از گوشی همگام شد ✓"
-                            else "شماره‌های امداد + برای مخاطبین گوشی مجوز Contacts بدهید",
-                            color = if (state.contactsLoadedFromDevice) p.acc else p.tx2,
-                            fontSize = 10.sp
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Left: REAL Device Contacts + REAL Call Log + REAL Live Android Notifications
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            DashCard(modifier = Modifier.weight(1.18f).fillMaxHeight(), radius = 24.dp, topAccentBar = p.acc) {
+                Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DashPill(
+                                text = "مخاطبین (${state.contacts.size})",
+                                icon = Icons.Rounded.People,
+                                backgroundColor = if (activeTab == 0) p.acc else p.track,
+                                foregroundColor = if (activeTab == 0) p.onAcc else p.tx,
+                                onClick = { activeTab = 0 }
+                            )
+                            DashPill(
+                                text = "تماس‌های اخیر (${state.callLog.size})",
+                                icon = Icons.Rounded.History,
+                                backgroundColor = if (activeTab == 1) p.cool else p.track,
+                                foregroundColor = if (activeTab == 1) Color.Black else p.tx,
+                                onClick = { activeTab = 1; vm.refreshDeviceContacts() }
+                            )
+                            DashPill(
+                                text = "اعلان‌ها (${state.liveNotifications.size})",
+                                icon = Icons.Rounded.NotificationsActive,
+                                backgroundColor = if (activeTab == 2) p.warn else p.track,
+                                foregroundColor = if (activeTab == 2) Color.Black else p.tx,
+                                onClick = { activeTab = 2 }
+                            )
+                        }
                         DashActionButton(
-                            label = "بروزرسانی",
-                            height = 38.dp,
-                            onClick = { vm.refreshDeviceContacts() }
-                        )
-                        DashActionButton(
-                            label = tr("MCU BT", "بلوتوث مانیتور"),
+                            label = "بلوتوث MCU",
                             icon = Icons.Rounded.Bluetooth,
-                            accent = true,
-                            height = 38.dp,
+                            height = 36.dp,
                             onClick = { vm.launchNativePhone() }
                         )
                     }
-                }
 
-                OutlinedTextField(
-                    value = searchContact,
-                    onValueChange = { searchContact = it },
-                    placeholder = { Text("جستجوی نام یا شماره مخاطب...", color = p.tx2, fontSize = 12.sp) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
-                    items(filteredContacts) { ct ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(p.track)
-                                .clickable { vm.startPhoneCall(ct.name, ct.number) }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(ct.name, color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(ct.number, color = p.tx2, fontSize = 12.sp)
+                    when (activeTab) {
+                        0 -> {
+                            // Permission prompt banner if READ_CONTACTS is not granted yet!
+                            if (!state.contactsLoadedFromDevice) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(p.warn.copy(alpha = 0.16f))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("برای نمایش مخاطبین واقعی گوشی، مجوز Contacts را تأیید کنید:", color = p.warn, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    DashActionButton(
+                                        label = "اعطای مجوز",
+                                        accent = true,
+                                        height = 34.dp,
+                                        onClick = {
+                                            phonePermLauncher.launch(
+                                                arrayOf(
+                                                    Manifest.permission.READ_CONTACTS,
+                                                    Manifest.permission.READ_CALL_LOG,
+                                                    Manifest.permission.CALL_PHONE
+                                                )
+                                            )
+                                        }
+                                    )
+                                }
                             }
-                            Icon(Icons.Rounded.Call, null, tint = p.acc)
+
+                            OutlinedTextField(
+                                value = searchContact,
+                                onValueChange = { searchContact = it },
+                                placeholder = { Text("جستجوی نام یا شماره مخاطب واقعی...", color = p.tx2, fontSize = 12.sp) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
+                                items(filteredContacts) { ct ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(p.track)
+                                            .clickable { vm.startPhoneCall(ct.name, ct.number) }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                            if (ct.favorite) {
+                                                Icon(Icons.Rounded.Star, null, tint = p.warn, modifier = Modifier.size(16.dp))
+                                            }
+                                            Column {
+                                                Text(ct.name, color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("\u2066${ct.number}\u2069", color = p.tx2, fontSize = 12.sp)
+                                            }
+                                        }
+                                        Icon(Icons.Rounded.Call, null, tint = p.acc)
+                                    }
+                                }
+                            }
+                        }
+
+                        1 -> {
+                            if (!state.callLogLoaded) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("برای نمایش لیست واقعی تماس‌های ورودی، خروجی و بی‌پاسخ مجوز Call Log بدهید:", color = p.tx2, fontSize = 13.sp)
+                                    Spacer(Modifier.height(10.dp))
+                                    DashActionButton(
+                                        label = "فعال‌سازی لیست تماس‌های واقعی",
+                                        accent = true,
+                                        onClick = {
+                                            phonePermLauncher.launch(
+                                                arrayOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+                                            )
+                                        }
+                                    )
+                                }
+                            } else if (state.callLog.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                    Text("تاریخچه تماس گوشی خالی است.", color = p.tx2, fontSize = 14.sp)
+                                }
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
+                                    items(state.callLog) { item ->
+                                        val (ic, col) = when (item.type) {
+                                            1 -> Icons.Rounded.CallReceived to p.acc
+                                            2 -> Icons.Rounded.CallMade to p.cool
+                                            else -> Icons.Rounded.CallMissed to p.heat
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(p.track)
+                                                .clickable { vm.startPhoneCall(item.name, item.number) }
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                                                Icon(ic, null, tint = col, modifier = Modifier.size(20.dp))
+                                                Column {
+                                                    Text(item.name, color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text("\u2066${item.number} · ${item.timeLabel}\u2069", color = p.tx2, fontSize = 11.sp)
+                                                }
+                                            }
+                                            Icon(Icons.Rounded.Call, null, tint = p.acc)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                            if (!state.notificationAccessGranted) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(Icons.Rounded.NotificationsActive, null, tint = p.warn, modifier = Modifier.size(40.dp))
+                                    Spacer(Modifier.height(10.dp))
+                                    Text("دسترسی اعلان‌های اندروید (Notification Access) هنوز روشن نیست", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("پس از فعال‌سازی، تمام پیامک‌ها، واتساپ، تلگرام و تماس‌های گوشی به‌صورت زنده روی داشبورد و با امکان خواندن صوتی نمایش داده می‌شوند.", color = p.tx2, fontSize = 12.sp)
+                                    Spacer(Modifier.height(12.dp))
+                                    DashActionButton(
+                                        label = "باز کردن تنظیمات دسترسی اعلان‌ها",
+                                        icon = Icons.Rounded.NotificationsActive,
+                                        accent = true,
+                                        onClick = { vm.openNotificationAccessSettings() }
+                                    )
+                                }
+                            } else if (state.liveNotifications.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                    Text("دسترسی اعلان‌ها فعال است ✓ — در حال حاضر اعلان جدیدی روی گوشی نیست.", color = p.acc, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                    items(state.liveNotifications, key = { it.key }) { notif ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(p.track)
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(notif.appName, color = p.cool, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                                    Text("\u2066${notif.timeLabel}\u2069", color = p.tx2, fontSize = 10.sp)
+                                                }
+                                                Text(notif.title, color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                if (notif.body.isNotBlank()) {
+                                                    Text(notif.body, color = p.tx2, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            Icon(
+                                                Icons.Rounded.VolumeUp,
+                                                contentDescription = "Read aloud",
+                                                tint = p.acc,
+                                                modifier = Modifier.size(22.dp).clickable { vm.readNotificationAloud(notif) }
+                                            )
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = "Remove",
+                                                tint = p.tx2,
+                                                modifier = Modifier.size(20.dp).clickable { vm.clearNotificationLocal(notif.key) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Automotive Large-Button Keypad (dials REAL Android Phone / BT HFP!)
-        DashCard(modifier = Modifier.weight(0.9f).fillMaxHeight(), radius = 24.dp) {
+        // Right: Automotive Large-Button Real Keypad (Direct ACTION_CALL when permitted / ACTION_DIAL fallback)
+        DashCard(modifier = Modifier.weight(0.82f).fillMaxHeight(), radius = 24.dp) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 verticalArrangement = Arrangement.SpaceBetween,

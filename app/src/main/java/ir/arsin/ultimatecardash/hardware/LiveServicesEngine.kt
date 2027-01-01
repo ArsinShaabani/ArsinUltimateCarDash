@@ -8,8 +8,10 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
+import android.provider.CallLog
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
+import ir.arsin.ultimatecardash.core.CallLogEntry
 import ir.arsin.ultimatecardash.core.ContactEntry
 import ir.arsin.ultimatecardash.core.DailyForecast
 import ir.arsin.ultimatecardash.core.HourlyForecast
@@ -218,7 +220,7 @@ object DeviceContactsLoader {
                 val iName = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val iNum = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                 val iStar = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.STARRED)
-                while (cursor.moveToNext() && loaded.size < 45) {
+                while (cursor.moveToNext() && loaded.size < 250) {
                     val name = cursor.getString(iName)?.trim().orEmpty()
                     val num = cursor.getString(iNum)?.replace(Regex("[\\s-]"), "").orEmpty()
                     val fav = cursor.getInt(iStar) == 1
@@ -230,6 +232,54 @@ object DeviceContactsLoader {
         }
         if (loaded.isEmpty()) return defaults to false
         return (loaded + defaults) to true
+    }
+
+    /** Loads real Android recent Call Log (incoming, outgoing, missed) when READ_CALL_LOG is granted. */
+    fun loadRecentCallLog(context: Context): Pair<List<CallLogEntry>, Boolean> {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) return emptyList<CallLogEntry>() to false
+
+        val out = mutableListOf<CallLogEntry>()
+        val fmt = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault())
+        runCatching {
+            val cols = arrayOf(
+                CallLog.Calls.CACHED_NAME,
+                CallLog.Calls.NUMBER,
+                CallLog.Calls.TYPE,
+                CallLog.Calls.DATE,
+                CallLog.Calls.DURATION
+            )
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                cols,
+                null,
+                null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { c ->
+                val iName = c.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                val iNum = c.getColumnIndex(CallLog.Calls.NUMBER)
+                val iType = c.getColumnIndex(CallLog.Calls.TYPE)
+                val iDate = c.getColumnIndex(CallLog.Calls.DATE)
+                val iDur = c.getColumnIndex(CallLog.Calls.DURATION)
+                while (c.moveToNext() && out.size < 40) {
+                    val num = c.getString(iNum)?.trim().orEmpty()
+                    if (num.isBlank()) continue
+                    val name = c.getString(iName)?.trim()?.takeIf { it.isNotBlank() } ?: num
+                    val type = c.getInt(iType)
+                    val dateMs = c.getLong(iDate)
+                    val dur = c.getInt(iDur)
+                    out += CallLogEntry(
+                        name = name,
+                        number = num,
+                        type = type,
+                        timeLabel = fmt.format(Date(dateMs)),
+                        durationSec = dur
+                    )
+                }
+            }
+        }
+        return out to true
     }
 }
 

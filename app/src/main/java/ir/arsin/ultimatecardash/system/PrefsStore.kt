@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import ir.arsin.ultimatecardash.core.AddonModuleId
 import ir.arsin.ultimatecardash.core.BodyCanProfile
+import ir.arsin.ultimatecardash.core.CockpitLayoutTheme
 import ir.arsin.ultimatecardash.core.DashAccentPreset
 import ir.arsin.ultimatecardash.core.NavMapStyle
+import ir.arsin.ultimatecardash.core.NavRouterProvider
 import ir.arsin.ultimatecardash.core.ObdVehicleProfile
 import ir.arsin.ultimatecardash.core.OnScreenKnobsMode
 import ir.arsin.ultimatecardash.core.SpeedometerStyle
@@ -115,6 +117,30 @@ class PrefsStore(context: Context) {
     var nav3dBuildings: Boolean
         get() = prefs.getBoolean("nav_3d_buildings", true)
         set(value) = prefs.edit().putBoolean("nav_3d_buildings", value).apply()
+
+    var navRouterProvider: NavRouterProvider
+        get() = NavRouterProvider.fromId(prefs.getString("nav_router_provider", NavRouterProvider.AUTO_MULTI.id) ?: NavRouterProvider.AUTO_MULTI.id)
+        set(value) = prefs.edit().putString("nav_router_provider", value.id).apply()
+
+    var neshanApiKey: String
+        get() = prefs.getString("neshan_api_key", "") ?: ""
+        set(value) = prefs.edit().putString("neshan_api_key", value.trim()).apply()
+
+    var cockpitTheme: CockpitLayoutTheme
+        get() = CockpitLayoutTheme.fromId(prefs.getString("cockpit_theme", CockpitLayoutTheme.GODWIT_CNC.id) ?: CockpitLayoutTheme.GODWIT_CNC.id)
+        set(value) = prefs.edit().putString("cockpit_theme", value.id).apply()
+
+    var uiFontScale: Float
+        get() = prefs.getFloat("ui_font_scale", 1.08f).coerceIn(0.85f, 1.40f)
+        set(value) = prefs.edit().putFloat("ui_font_scale", value.coerceIn(0.85f, 1.40f)).apply()
+
+    var uiTouchScale: Float
+        get() = prefs.getFloat("ui_touch_scale", 1.0f).coerceIn(0.90f, 1.25f)
+        set(value) = prefs.edit().putFloat("ui_touch_scale", value.coerceIn(0.90f, 1.25f)).apply()
+
+    var statusBarObdPinsCsv: String
+        get() = prefs.getString("statusbar_obd_pins", "rpm,volts,weather") ?: "rpm,volts,weather"
+        set(value) = prefs.edit().putString("statusbar_obd_pins", value).apply()
 
     var autoCheckUpdates: Boolean
         get() = prefs.getBoolean("auto_check_updates", true)
@@ -228,6 +254,34 @@ class PrefsStore(context: Context) {
     var kioskEscapePin: String
         get() = prefs.getString("kiosk_pin", "1234") ?: "1234"
         set(value) = prefs.edit().putString("kiosk_pin", value).apply()
+
+    fun exportBackupJson(): String {
+        val obj = org.json.JSONObject()
+        prefs.all.forEach { (k, v) ->
+            when (v) {
+                is Boolean, is Int, is Long, is Float, is Double, is String -> obj.put(k, v)
+            }
+        }
+        return obj.toString(2)
+    }
+
+    fun importBackupJson(raw: String): Boolean = runCatching {
+        val obj = org.json.JSONObject(raw)
+        val ed = prefs.edit()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            when (val v = obj.get(k)) {
+                is Boolean -> ed.putBoolean(k, v)
+                is Int -> ed.putInt(k, v)
+                is Long -> ed.putLong(k, v)
+                is Double -> ed.putFloat(k, v.toFloat())
+                is String -> ed.putString(k, v)
+            }
+        }
+        ed.apply()
+        true
+    }.getOrDefault(false)
 
     fun clearAll() {
         prefs.edit().clear().apply()

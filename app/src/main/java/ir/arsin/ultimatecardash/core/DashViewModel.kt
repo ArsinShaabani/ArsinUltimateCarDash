@@ -27,6 +27,7 @@ import ir.arsin.ultimatecardash.hardware.SportTuningController
 import ir.arsin.ultimatecardash.hardware.VehicleBodyDecoderEngine
 import ir.arsin.ultimatecardash.hardware.VoiceAssistantEngine
 import ir.arsin.ultimatecardash.system.AppUpdaterEngine
+import ir.arsin.ultimatecardash.system.CarNotificationListenerService
 import ir.arsin.ultimatecardash.system.KioskAndDebloatManager
 import ir.arsin.ultimatecardash.system.PrefsStore
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +74,10 @@ class DashViewModel(private val appContext: Context) {
         DashUiState(
             darkTheme = prefs.darkTheme,
             accentPreset = prefs.accentPreset,
+            cockpitTheme = prefs.cockpitTheme,
+            uiFontScale = prefs.uiFontScale,
+            uiTouchScale = prefs.uiTouchScale,
+            statusBarObdPins = prefs.statusBarObdPinsCsv.split(",").filter { it.isNotBlank() }.toSet(),
             persian = prefs.persian,
             metricUnits = prefs.metricUnits,
             onScreenKnobsMode = prefs.onScreenKnobsMode,
@@ -86,6 +91,9 @@ class DashViewModel(private val appContext: Context) {
             cartoApiKeyOverride = prefs.cartoApiKey,
             navMapStyle = prefs.navMapStyle,
             nav3dBuildingsEnabled = prefs.nav3dBuildings,
+            navRouterProvider = prefs.navRouterProvider,
+            neshanApiKey = prefs.neshanApiKey,
+            notificationAccessGranted = CarNotificationListenerService.isPermissionGranted(appContext),
             obd = VehicleObdState(profile = prefs.obdProfile),
             diag = CarDiagState(
                 coolantAlertC = prefs.coolantAlertC,
@@ -518,6 +526,7 @@ class DashViewModel(private val appContext: Context) {
         refreshKnobs(pushToDials = true)
         startRingLoop()
         startMediaPositionLoop()
+        startNotificationCollector()
         if (_state.value.smartRules.autoPlayMediaOnBoot) {
             scope.launch {
                 delay(1500)
@@ -598,12 +607,14 @@ class DashViewModel(private val appContext: Context) {
             val apps = mcuBridge.loadLaunchableApps()
             val trails = locationEngine.loadSavedTrails()
             val ssid = readWifiSsid()
+            val notifPerm = CarNotificationListenerService.isPermissionGranted(appContext)
             _state.update {
                 it.copy(
                     kiosk = kioskState,
                     androidApps = apps,
                     gpxTrails = if (trails.isNotEmpty()) trails else it.gpxTrails,
-                    wifiSsid = ssid
+                    wifiSsid = ssid,
+                    notificationAccessGranted = notifPerm
                 )
             }
         }
@@ -628,9 +639,56 @@ class DashViewModel(private val appContext: Context) {
     fun refreshDeviceContacts() {
         scope.launch(Dispatchers.IO) {
             val (list, fromDevice) = DeviceContactsLoader.loadContacts(appContext)
-            _state.update { it.copy(contacts = list, contactsLoadedFromDevice = fromDevice) }
+            val (calls, callsLoaded) = DeviceContactsLoader.loadRecentCallLog(appContext)
+            val notifPerm = CarNotificationListenerService.isPermissionGranted(appContext)
+            _state.update {
+                it.copy(
+                    contacts = list,
+                    contactsLoadedFromDevice = fromDevice,
+                    callLog = calls,
+                    callLogLoaded = callsLoaded,
+                    notificationAccessGranted = notifPerm
+                )
+            }
         }
     }
+
+    private fun startNotificationCollector() {
+        scope.launch {
+            CarNotificationListenerService.notifications.collect { list ->
+                _state.update {
+                    it.copy(
+                        liveNotifications = list,
+                        notificationAccessGranted = CarNotificationListenerService.isPermissionGranted(appContext)
+                    )
+                }
+            }
+        }
+        scope.launch {
+            CarNotificationListenerService.latestIncoming.collect { incoming ->
+                _state.update { it.copy(incomingNotification = incoming) }
+                if (incoming != null) {
+                    delay(7500)
+                    if (_state.value.incomingNotification?.key == incoming.key) {
+                        CarNotificationListenerService.dismissIncomingBanner()
+                    }
+                }
+            }
+        }
+    }
+
+    fun openNotificationAccessSettings() {
+        CarNotificationListenerService.openNotificationAccessSettings(appContext)
+        showToast("در لیست بازشده، «Arsin CarDash Notifications» را روشن کنید")
+    }
+
+    fun readNotificationAloud(n: LiveNotificationItem) {
+        val text = "پیام از ${n.appName}. ${n.title}. ${n.body}".take(240)
+        voiceEngine.speak(text, _state.value.persian)
+    }
+
+    fun dismissIncomingNotification() = CarNotificationListenerService.dismissIncomingBanner()
+    fun clearNotificationLocal(key: String) = CarNotificationListenerService.removeLocal(key)
 
     fun refreshLiveWeather() {
         val g = _state.value.gps
@@ -730,6 +788,7 @@ class DashViewModel(private val appContext: Context) {
         val st = _state.value
         return when {
             st.screenBlackout -> { _state.update { it.copy(screenBlackout = false) }; true }
+            st.carPlay.airCastFullscreen -> { carPlayEngine.toggleFullscreen(false); true }
             st.videoFullscreen -> { _state.update { it.copy(videoFullscreen = false) }; true }
             st.knobPanelSide >= 0 -> { _state.update { it.copy(knobPanelSide = -1) }; true }
             st.assistantListening || st.assistantReply.isNotBlank() -> { dismissAssistant(); true }
@@ -753,6 +812,88 @@ class DashViewModel(private val appContext: Context) {
         _state.update { it.copy(accentPreset = preset) }
         refreshKnobs(pushToDials = true)
         showToast("Theme: ${preset.labelEn}")
+    }
+
+    fun setCockpitTheme(theme: CockpitLayoutTheme) {
+        prefs.cockpitTheme = theme
+        _state.update { it.copy(cockpitTheme = theme) }
+        showToast("تم داشبورد تغییر کرد: ${theme.labelFa} ✓")
+    }
+
+    fun setUiFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.40f)
+        prefs.uiFontScale = clamped
+        _state.update { it.copy(uiFontScale = clamped) }
+    }
+
+    fun setUiTouchScale(scale: Float) {
+        val clamped = scale.coerceIn(0.90f, 1.25f)
+        prefs.uiTouchScale = clamped
+        _state.update { it.copy(uiTouchScale = clamped) }
+    }
+
+    fun toggleStatusBarObdPin(pinKey: String) {
+        val cur = _state.value.statusBarObdPins
+        val next = if (pinKey in cur) cur - pinKey else if (cur.size < 4) cur + pinKey else cur
+        if (next == cur && pinKey !in cur) {
+            showToast("حداکثر ۴ شاخص در نوار بالا قابل پین شدن است")
+            return
+        }
+        prefs.statusBarObdPinsCsv = next.joinToString(",")
+        _state.update { it.copy(statusBarObdPins = next) }
+    }
+
+    fun setNavRouterProvider(provider: NavRouterProvider) {
+        prefs.navRouterProvider = provider
+        _state.update { it.copy(navRouterProvider = provider) }
+        showToast("موتور مسیریاب: ${provider.labelFa}")
+    }
+
+    fun setNeshanApiKey(key: String) {
+        val clean = key.trim()
+        prefs.neshanApiKey = clean
+        _state.update { it.copy(neshanApiKey = clean) }
+        showToast(if (clean.isNotBlank()) "کلید API مسیریاب نشان ذخیره شد ✓" else "کلید نشان پاک شد")
+    }
+
+    fun exportSettingsBackupToFile() {
+        runCatching {
+            val dir = appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: appContext.filesDir
+            dir.mkdirs()
+            val outFile = java.io.File(dir, "ArsinCarDash_Backup.json")
+            outFile.writeText(prefs.exportBackupJson())
+            showToast("بکاپ تنظیمات ذخیره شد: ${outFile.name} ✓")
+        }.onFailure {
+            showToast("خطا در ذخیره بکاپ: ${it.message}")
+        }
+    }
+
+    fun importSettingsBackupFromFile() {
+        runCatching {
+            val dir = appContext.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS) ?: appContext.filesDir
+            val inFile = java.io.File(dir, "ArsinCarDash_Backup.json")
+            if (!inFile.exists()) {
+                showToast("فایل ArsinCarDash_Backup.json یافت نشد")
+                return
+            }
+            val ok = prefs.importBackupJson(inFile.readText())
+            if (ok) {
+                _state.update {
+                    it.copy(
+                        darkTheme = prefs.darkTheme,
+                        accentPreset = prefs.accentPreset,
+                        cockpitTheme = prefs.cockpitTheme,
+                        uiFontScale = prefs.uiFontScale,
+                        uiTouchScale = prefs.uiTouchScale,
+                        persian = prefs.persian,
+                        navMapStyle = prefs.navMapStyle
+                    )
+                }
+                showToast("تمام تنظیمات از فایل بکاپ بازیابی شدند ✓")
+            } else {
+                showToast("فایل بکاپ معتبر نبود")
+            }
+        }
     }
 
     fun cycleAccentPreset() {
@@ -1110,6 +1251,13 @@ class DashViewModel(private val appContext: Context) {
 
     fun toggleAirCastReceiver() = carPlayEngine.toggleAirCastServer()
     fun clearAirCastFrame() = carPlayEngine.clearLiveCastFrame()
+    fun toggleAirCastFullscreen(force: Boolean? = null) = carPlayEngine.toggleFullscreen(force)
+    fun scanMiracastPeers() = carPlayEngine.scanMiracastPeers()
+    fun launchExternalProjectionApp(pkg: String, label: String) {
+        if (!carPlayEngine.launchExternalApp(pkg, label)) {
+            showToast("برنامه $label روی دستگاه پیدا نشد")
+        }
+    }
     fun openWirelessDisplayCast() {
         if (!carPlayEngine.openNativeWirelessDisplaySettings()) {
             showToast("این دستگاه منوی Cast سیستمی ندارد — از QR Code همین صفحه استفاده کنید")
@@ -1726,9 +1874,23 @@ class DashViewModel(private val appContext: Context) {
         showToast("در حال محاسبه مسیر خیابانی به $destName...")
 
         scope.launch(Dispatchers.IO) {
-            val realRoute = NavigationRemoteApi.fetchRoadRoute(g.lat, g.lon, destLat, destLon, destName)
-            if (realRoute != null) {
-                _state.update { it.copy(activeRoute = realRoute, navRouting = false) }
+            val prov = _state.value.navRouterProvider
+            val neshanKey = _state.value.neshanApiKey
+            val result = NavigationRemoteApi.fetchRoadRoute(
+                startLat = g.lat,
+                startLon = g.lon,
+                destLat = destLat,
+                destLon = destLon,
+                destName = destName,
+                preferredProvider = prov,
+                neshanApiKey = neshanKey
+            )
+            if (result != null) {
+                val (realRoute, usedProvider) = result
+                _state.update { it.copy(activeRoute = realRoute, navRouting = false, lastRouteProviderUsed = usedProvider) }
+                scope.launch(Dispatchers.Main) {
+                    showToast("مسیر آماده شد ($usedProvider · ${"%.1f".format(realRoute.distanceKm)} km) ✓")
+                }
                 if (!_state.value.navVoiceMuted) {
                     val spoken = if (_state.value.persian) {
                         "مسیر به $destName آماده شد. فاصله ${"%.1f".format(realRoute.distanceKm)} کیلومتر. ${realRoute.nextManeuverFa}"
@@ -1740,7 +1902,7 @@ class DashViewModel(private val appContext: Context) {
             } else {
                 _state.update { it.copy(navRouting = false) }
                 scope.launch(Dispatchers.Main) {
-                    showToast("خطا در اتصال به سرور مسیریابی OSRM — اتصال اینترنت را بررسی کنید")
+                    showToast("هر ۵ سرور مسیریابی (Valhalla / BRouter / OSRM) پاسخ ندادند — اینترنت یا کلید API نشان را بررسی کنید")
                 }
             }
         }
@@ -1923,8 +2085,12 @@ class DashViewModel(private val appContext: Context) {
     fun startPhoneCall(name: String, number: String) {
         val clean = number.replace(Regex("[^0-9+*#]"), "")
         if (clean.isBlank()) return
+        val hasDirectCall = androidx.core.content.ContextCompat.checkSelfPermission(
+            appContext, android.Manifest.permission.CALL_PHONE
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val action = if (hasDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
         val launched = runCatching {
-            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            val intent = Intent(action, Uri.parse("tel:$clean")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             appContext.startActivity(intent)
             true
         }.getOrDefault(false)
