@@ -84,11 +84,19 @@ import kotlin.math.abs
 fun MediaMusicApp(state: DashUiState, vm: DashViewModel) {
     val p = LocalDashPalette.current
     val context = LocalContext.current
-    val cur = state.tracks.getOrNull(state.currentTrackIndex)
+        val cur = state.tracks.getOrNull(state.currentTrackIndex)
+    val ext = state.externalMedia
+    val showExternalAvrcp = !state.isMusicPlaying && (cur == null || ext.isPlaying) && ext.active
     val hasLocalFiles = state.tracks.any { it.uriString.isNotBlank() }
 
-    var albumArt by remember(cur?.uriString) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(cur?.uriString) {
+    var albumArt by remember(cur?.uriString, ext.artSeq, showExternalAvrcp) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(cur?.uriString, ext.artSeq, showExternalAvrcp) {
+        if (showExternalAvrcp && ext.albumArtBytes != null) {
+            albumArt = withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeByteArray(ext.albumArtBytes, 0, ext.albumArtBytes.size) }.getOrNull()
+            }
+            return@LaunchedEffect
+        }
         val uriStr = cur?.uriString.orEmpty()
         if (uriStr.isBlank()) {
             albumArt = null
@@ -127,12 +135,14 @@ fun MediaMusicApp(state: DashUiState, vm: DashViewModel) {
                 ) {
                     DashPill(
                         text = when {
+                            showExternalAvrcp && ext.isBluetoothAvrcp -> "BT AVRCP · LIVE"
+                            showExternalAvrcp -> "${ext.sourceLabel.uppercase()} · LIVE"
                             cur?.isUsb == true -> "USB AUDIO"
                             hasLocalFiles -> "LOCAL LIBRARY"
-                            else -> "SYSTEM MEDIA REMOTE"
+                            else -> "BT / SYSTEM MEDIA"
                         },
-                        backgroundColor = p.accSoft,
-                        foregroundColor = p.acc
+                        backgroundColor = if (showExternalAvrcp) p.cool.copy(alpha = 0.22f) else p.accSoft,
+                        foregroundColor = if (showExternalAvrcp) p.cool else p.acc
                     )
                     DashPill(
                         text = tr("DSP EQ", "اکولایزر DSP"),
@@ -165,7 +175,11 @@ fun MediaMusicApp(state: DashUiState, vm: DashViewModel) {
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = cur?.title ?: tr("Spotify / System Audio Controller", "کنترل موزیک گوشی و اسپاتیفای"),
+                        text = when {
+                            showExternalAvrcp -> ext.title.ifBlank { ext.sourceLabel }
+                            cur != null -> cur.title
+                            else -> tr("Bluetooth / Spotify Audio Controller", "کنترل موزیک بلوتوث و اسپاتیفای")
+                        },
                         color = p.tx,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -173,7 +187,11 @@ fun MediaMusicApp(state: DashUiState, vm: DashViewModel) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = cur?.artist ?: tr("Play/Next controls active phone music apps", "دکمه‌ها موزیک فعال گوشی را کنترل می‌کنند"),
+                        text = when {
+                            showExternalAvrcp -> ext.artist.ifBlank { ext.album.ifBlank { ext.sourceLabel } }
+                            cur != null -> cur.artist
+                            else -> tr("Auto-syncs Bluetooth AVRCP & phone music metadata", "نمایش خودکار نام آهنگ بلوتوث (FYT/Topway/AVRCP) و گوشی")
+                        },
                         color = p.tx2,
                         fontSize = 12.sp,
                         maxLines = 1
@@ -226,7 +244,7 @@ fun MediaMusicApp(state: DashUiState, vm: DashViewModel) {
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            if (state.isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            if (state.isMusicPlaying || (showExternalAvrcp && ext.isPlaying)) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             null,
                             tint = p.onAcc,
                             modifier = Modifier.size(32.dp)

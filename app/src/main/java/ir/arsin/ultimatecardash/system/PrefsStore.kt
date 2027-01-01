@@ -3,6 +3,7 @@ package ir.arsin.ultimatecardash.system
 import android.content.Context
 import android.content.SharedPreferences
 import ir.arsin.ultimatecardash.core.AddonModuleId
+import ir.arsin.ultimatecardash.core.AutoNightMode
 import ir.arsin.ultimatecardash.core.BodyCanProfile
 import ir.arsin.ultimatecardash.core.CockpitLayoutTheme
 import ir.arsin.ultimatecardash.core.DashAccentPreset
@@ -161,6 +162,31 @@ class PrefsStore(context: Context) {
     var autoNightByClock: Boolean
         get() = prefs.getBoolean("auto_night_clock", false)
         set(value) = prefs.edit().putBoolean("auto_night_clock", value).apply()
+
+    var autoNightMode: AutoNightMode
+        get() {
+            val saved = prefs.getString("auto_night_mode", null)
+            return if (saved != null) AutoNightMode.fromId(saved)
+            else if (autoNightByClock) AutoNightMode.FIXED_CLOCK else AutoNightMode.MANUAL
+        }
+        set(value) {
+            prefs.edit()
+                .putString("auto_night_mode", value.id)
+                .putBoolean("auto_night_clock", value != AutoNightMode.MANUAL)
+                .apply()
+        }
+
+    var customDockSlotsJson: String
+        get() = prefs.getString("custom_dock_slots_json", "") ?: ""
+        set(value) = prefs.edit().putString("custom_dock_slots_json", value).apply()
+
+    var customMaintenanceJson: String
+        get() = prefs.getString("custom_maintenance_json", "") ?: ""
+        set(value) = prefs.edit().putString("custom_maintenance_json", value).apply()
+
+    var downloadedOfflineRegionsCsv: String
+        get() = prefs.getString("offline_regions_csv", "") ?: ""
+        set(value) = prefs.edit().putString("offline_regions_csv", value).apply()
 
     var speedSensitiveVolume: Boolean
         get() = prefs.getBoolean("scv_enabled", true)

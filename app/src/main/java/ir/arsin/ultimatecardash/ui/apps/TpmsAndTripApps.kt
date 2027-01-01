@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Refresh
@@ -29,9 +33,15 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -252,37 +262,151 @@ fun TpmsAndHealthApp(state: DashUiState, vm: DashViewModel) {
                 }
             }
 
-            // Maintenance Countdown Tracker
-            DashCard(modifier = Modifier.fillMaxWidth().weight(1.1f), radius = 22.dp) {
-                Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Build, null, tint = p.cool, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr("Service & Maintenance Tracker", "یادآور سرویس‌های دوره‌ای"), color = p.tx, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(tpms.maintenance) { item ->
-                            val frac = (item.remainingKm.toFloat() / item.intervalKm.toFloat()).coerceIn(0f, 1f)
-                            val col = if (frac < 0.2f) p.heat else if (frac < 0.4f) p.warn else p.acc
+            // Custom & Periodic Service Maintenance Tracker (Add / Reset / Delete + Due Date or KM!)
+            var showAddForm by remember { mutableStateOf(false) }
+            var newTitle by remember { mutableStateOf("") }
+            var newKm by remember { mutableStateOf("10000") }
+            var newDueDate by remember { mutableStateOf("") }
+
+            DashCard(modifier = Modifier.fillMaxWidth().weight(1.15f), radius = 22.dp) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Build, null, tint = p.cool, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Service & Maintenance Tracker", "یادآور سرویس و بیمه‌ها (${tpms.maintenance.size})"), color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                            DashPill(
+                                text = if (showAddForm) "بستن" else "افزودن یادآور",
+                                backgroundColor = if (showAddForm) p.track else p.accSoft,
+                                foregroundColor = if (showAddForm) p.tx2 else p.acc,
+                                icon = if (showAddForm) Icons.Rounded.Close else Icons.Rounded.Add,
+                                onClick = { showAddForm = !showAddForm }
+                            )
+                        }
+
+                        if (showAddForm) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(p.track.copy(alpha = 0.7f))
-                                    .clickable { vm.resetMaintenanceItem(item.id) }
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.track.copy(alpha = 0.85f)).padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(if (fa) item.titleFa else item.titleEn, color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    Text("${item.remainingKm} km left · Tap to reset", style = tabularNumberStyle(11f, FontWeight.SemiBold, col))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val presets = listOf(
+                                        Triple("بیمه شخص ثالث", "0", "1405/06/01"),
+                                        Triple("معاینه فنی", "0", "1405/08/15"),
+                                        Triple("تسمه تایم", "50000", ""),
+                                        Triple("شمع و وایر", "30000", ""),
+                                        Triple("روغن گیربکس", "45000", "")
+                                    )
+                                    items(presets) { (t, km, dt) ->
+                                        DashPill(t, p.card, p.cool, onClick = { newTitle = t; newKm = km; newDueDate = dt })
+                                    }
                                 }
-                                LinearProgressIndicator(
-                                    progress = { frac },
-                                    color = col,
-                                    trackColor = p.card,
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = newTitle,
+                                        onValueChange = { newTitle = it },
+                                        placeholder = { Text("عنوان (مثلاً تسمه تایم)", color = p.tx2, fontSize = 11.sp) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.acc, unfocusedBorderColor = p.line),
+                                        modifier = Modifier.weight(1.2f)
+                                    )
+                                    OutlinedTextField(
+                                        value = newKm,
+                                        onValueChange = { newKm = it.filter { ch -> ch.isDigit() }.take(6) },
+                                        placeholder = { Text("کیلومتر", color = p.tx2, fontSize = 11.sp) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.cool, unfocusedBorderColor = p.line),
+                                        modifier = Modifier.weight(0.75f)
+                                    )
+                                    OutlinedTextField(
+                                        value = newDueDate,
+                                        onValueChange = { newDueDate = it.take(16) },
+                                        placeholder = { Text("تاریخ (اختیاری)", color = p.tx2, fontSize = 11.sp) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = p.tx, unfocusedTextColor = p.tx, focusedBorderColor = p.warn, unfocusedBorderColor = p.line),
+                                        modifier = Modifier.weight(0.85f)
+                                    )
+                                    DashActionButton(
+                                        label = "ثبت",
+                                        accent = true,
+                                        height = 46.dp,
+                                        onClick = {
+                                            if (newTitle.isNotBlank()) {
+                                                vm.addCustomMaintenanceItem(newTitle, newKm.toIntOrNull() ?: 0, newDueDate)
+                                                newTitle = ""
+                                                newKm = "10000"
+                                                newDueDate = ""
+                                                showAddForm = false
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(tpms.maintenance, key = { it.id }) { item ->
+                                val hasKm = item.intervalKm > 0
+                                val frac = if (hasKm) (item.remainingKm.toFloat() / item.intervalKm.toFloat()).coerceIn(0f, 1f) else 0.75f
+                                val col = if (!hasKm) p.cool else if (frac < 0.2f) p.heat else if (frac < 0.4f) p.warn else p.acc
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(p.track.copy(alpha = 0.7f))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(if (fa || item.isCustom) item.titleFa else item.titleEn, color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                            val sub = buildString {
+                                                if (hasKm) append("\u2066${item.remainingKm} / ${item.intervalKm} km\u2069")
+                                                if (item.dueDateLabel.isNotBlank()) {
+                                                    if (isNotEmpty()) append(" · ")
+                                                    append("سررسید: \u2066${item.dueDateLabel}\u2069")
+                                                }
+                                            }
+                                            if (sub.isNotBlank()) {
+                                                Text(sub, color = col, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            if (hasKm) {
+                                                Icon(
+                                                    Icons.Rounded.Refresh,
+                                                    contentDescription = "Reset",
+                                                    tint = p.acc,
+                                                    modifier = Modifier.size(20.dp).clickable { vm.resetMaintenanceItem(item.id) }
+                                                )
+                                            }
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = "Delete",
+                                                tint = p.heat.copy(alpha = 0.85f),
+                                                modifier = Modifier.size(20.dp).clickable { vm.deleteMaintenanceItem(item.id) }
+                                            )
+                                        }
+                                    }
+                                    if (hasKm) {
+                                        LinearProgressIndicator(
+                                            progress = { frac },
+                                            color = col,
+                                            trackColor = p.card,
+                                            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

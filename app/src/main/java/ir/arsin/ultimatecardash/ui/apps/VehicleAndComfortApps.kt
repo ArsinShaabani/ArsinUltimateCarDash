@@ -22,20 +22,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallMade
+import androidx.compose.material.icons.automirrored.rounded.CallMissed
+import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.CallMade
-import androidx.compose.material.icons.rounded.CallMissed
-import androidx.compose.material.icons.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -351,9 +351,9 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
                                     items(state.callLog) { item ->
                                         val (ic, col) = when (item.type) {
-                                            1 -> Icons.Rounded.CallReceived to p.acc
-                                            2 -> Icons.Rounded.CallMade to p.cool
-                                            else -> Icons.Rounded.CallMissed to p.heat
+                                            1 -> Icons.AutoMirrored.Rounded.CallReceived to p.acc
+                                            2 -> Icons.AutoMirrored.Rounded.CallMade to p.cool
+                                            else -> Icons.AutoMirrored.Rounded.CallMissed to p.heat
                                         }
                                         Row(
                                             modifier = Modifier
@@ -426,7 +426,7 @@ fun PhoneApp(state: DashUiState, vm: DashViewModel) {
                                                 }
                                             }
                                             Icon(
-                                                Icons.Rounded.VolumeUp,
+                                                Icons.AutoMirrored.Rounded.VolumeUp,
                                                 contentDescription = "Read aloud",
                                                 tint = p.acc,
                                                 modifier = Modifier.size(22.dp).clickable { vm.readNotificationAloud(notif) }

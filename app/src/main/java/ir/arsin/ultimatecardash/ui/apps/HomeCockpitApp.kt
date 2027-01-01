@@ -1,6 +1,8 @@
 package ir.arsin.ultimatecardash.ui.apps
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,8 +51,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -279,8 +283,13 @@ private fun GodwitCncCockpitLayout(state: DashUiState, vm: DashViewModel) {
                         }
                     }
 
-                    // NOW PLAYING Card with Neon Synthwave Cover Art
+                    // NOW PLAYING Card with Real Bluetooth AVRCP / MediaSession Metadata + Album Art or Synthwave Fallback
                     val curTrack = state.tracks.getOrNull(state.currentTrackIndex)
+                    val extMedia = state.externalMedia
+                    val useExtMedia = !state.isMusicPlaying && (curTrack == null || extMedia.isPlaying) && extMedia.active
+                    val extArtBmp = androidx.compose.runtime.remember(extMedia.artSeq, useExtMedia) {
+                        if (useExtMedia) extMedia.albumArtBytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() } else null
+                    }
                     DashCard(
                         modifier = Modifier.fillMaxWidth().weight(0.88f),
                         radius = 22.dp,
@@ -290,35 +299,53 @@ private fun GodwitCncCockpitLayout(state: DashUiState, vm: DashViewModel) {
                             modifier = Modifier.fillMaxSize().padding(15.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("NOW PLAYING", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                            Text(
+                                text = if (useExtMedia) (if (extMedia.isBluetoothAvrcp) "BT AVRCP · LIVE" else "${extMedia.sourceLabel.uppercase()} · LIVE") else "NOW PLAYING",
+                                color = if (useExtMedia) p.cool else p.tx2,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.2.sp
+                            )
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                                // Bespoke Synthwave Neon Grid Cover Art Canvas
-                                Canvas(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Brush.verticalGradient(listOf(Color(0xFF130B2E), Color(0xFF0A192F))))
-                                ) {
-                                    val w = size.width
-                                    val h = size.height
-                                    // Glowing horizon laser
-                                    drawLine(Color(0xFF48E6FE), Offset(0f, h * 0.52f), Offset(w, h * 0.52f), strokeWidth = 2.5f)
-                                    drawCircle(
-                                        Brush.radialGradient(listOf(Color(0xFFEC4899).copy(alpha = 0.85f), Color.Transparent), Offset(w / 2f, h * 0.45f), w * 0.42f),
-                                        radius = w * 0.42f,
-                                        center = Offset(w / 2f, h * 0.45f)
+                                if (extArtBmp != null) {
+                                    Image(
+                                        bitmap = extArtBmp.asImageBitmap(),
+                                        contentDescription = "Album Art",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
                                     )
-                                    // Perspective synthwave grid rays
-                                    for (i in 0..4) {
-                                        val tx = w * (i / 4f)
-                                        drawLine(Color(0xFF48E6FE).copy(alpha = 0.55f), Offset(w / 2f, h * 0.52f), Offset(tx, h), strokeWidth = 1.1f)
+                                } else {
+                                    // Bespoke Synthwave Neon Grid Cover Art Canvas
+                                    Canvas(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Brush.verticalGradient(listOf(Color(0xFF130B2E), Color(0xFF0A192F))))
+                                    ) {
+                                        val w = size.width
+                                        val h = size.height
+                                        drawLine(Color(0xFF48E6FE), Offset(0f, h * 0.52f), Offset(w, h * 0.52f), strokeWidth = 2.5f)
+                                        drawCircle(
+                                            Brush.radialGradient(listOf(Color(0xFFEC4899).copy(alpha = 0.85f), Color.Transparent), Offset(w / 2f, h * 0.45f), w * 0.42f),
+                                            radius = w * 0.42f,
+                                            center = Offset(w / 2f, h * 0.45f)
+                                        )
+                                        for (i in 0..4) {
+                                            val tx = w * (i / 4f)
+                                            drawLine(Color(0xFF48E6FE).copy(alpha = 0.55f), Offset(w / 2f, h * 0.52f), Offset(tx, h), strokeWidth = 1.1f)
+                                        }
+                                        drawLine(Color(0xFFA855F7).copy(alpha = 0.55f), Offset(0f, h * 0.72f), Offset(w, h * 0.72f), strokeWidth = 1f)
+                                        drawLine(Color(0xFFA855F7).copy(alpha = 0.45f), Offset(0f, h * 0.88f), Offset(w, h * 0.88f), strokeWidth = 1f)
                                     }
-                                    drawLine(Color(0xFFA855F7).copy(alpha = 0.55f), Offset(0f, h * 0.72f), Offset(w, h * 0.72f), strokeWidth = 1f)
-                                    drawLine(Color(0xFFA855F7).copy(alpha = 0.45f), Offset(0f, h * 0.88f), Offset(w, h * 0.88f), strokeWidth = 1f)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = curTrack?.title ?: if (state.radioPlaying) "LIVE FM · ${"%.1f".format(state.radioFreqMhz)}" else tr("System Audio / Radio", "موزیک گوشی / رادیو"),
+                                        text = when {
+                                            useExtMedia -> extMedia.title.ifBlank { extMedia.sourceLabel }
+                                            curTrack != null -> curTrack.title
+                                            state.radioPlaying -> "LIVE FM · ${"%.1f".format(state.radioFreqMhz)}"
+                                            else -> tr("BT Audio / Radio", "بلوتوث / رادیو")
+                                        },
                                         color = p.tx,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
@@ -326,7 +353,11 @@ private fun GodwitCncCockpitLayout(state: DashUiState, vm: DashViewModel) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = curTrack?.artist ?: tr("Tap for Media & Live FM", "کنترل اسپاتیفای یا رادیو"),
+                                        text = when {
+                                            useExtMedia -> extMedia.artist.ifBlank { extMedia.sourceLabel }
+                                            curTrack != null -> curTrack.artist
+                                            else -> tr("BT AVRCP & Media Remote", "کنترل بلوتوث و اسپاتیفای")
+                                        },
                                         color = p.tx2,
                                         fontSize = 11.sp,
                                         maxLines = 1
@@ -352,7 +383,7 @@ private fun GodwitCncCockpitLayout(state: DashUiState, vm: DashViewModel) {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        if (state.isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        if (state.isMusicPlaying || (useExtMedia && extMedia.isPlaying)) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                         null,
                                         tint = p.onAcc,
                                         modifier = Modifier.size(26.dp)
@@ -403,9 +434,9 @@ private fun GodwitCncCockpitLayout(state: DashUiState, vm: DashViewModel) {
                     Row(modifier = Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassSquareIcon(
                             icon = Icons.Rounded.CastConnected,
-                            badgeDot = state.carPlay.airCastRunning || state.carPlay.carlinkitStreaming,
-                            badgeColor = p.heat,
-                            tint = if (state.carPlay.airCastRunning) p.cool else p.tx2,
+                            badgeDot = state.carPlay.arsinCarPlayInstalled || state.carPlay.carlinkitStreaming,
+                            badgeColor = p.acc,
+                            tint = if (state.carPlay.arsinCarPlayInstalled || state.carPlay.carlinkitStreaming) p.cool else p.tx2,
                             onClick = { vm.openApp(DashAppId.CARPLAY) },
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
@@ -748,7 +779,7 @@ private fun StradaArcoCockpitLayout(state: DashUiState, vm: DashViewModel) {
             }
             Row(modifier = Modifier.fillMaxWidth().weight(0.75f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompactGlowTile(Icons.Rounded.Build, "دیاگ ۲۰۶", "${state.obd.coolantTempC}°C", p.acc, { vm.openApp(DashAppId.DIAG) }, Modifier.weight(1f).fillMaxHeight())
-                CompactGlowTile(Icons.Rounded.CastConnected, "کارپلی", if (state.carPlay.airCastRunning) "فعال" else "آماده", Color(0xFFA855F7), { vm.openApp(DashAppId.CARPLAY) }, Modifier.weight(1f).fillMaxHeight())
+                CompactGlowTile(Icons.Rounded.CastConnected, "کارپلی", if (state.carPlay.arsinCarPlayInstalled) "نصب ✓" else "آماده", Color(0xFFA855F7), { vm.openApp(DashAppId.CARPLAY) }, Modifier.weight(1f).fillMaxHeight())
             }
         }
 
@@ -765,10 +796,18 @@ private fun StradaArcoCockpitLayout(state: DashUiState, vm: DashViewModel) {
             DashCard(modifier = Modifier.fillMaxWidth().weight(1.1f), radius = 24.dp, topAccentBar = p.acc, onClick = { vm.openApp(DashAppId.MEDIA) }) {
                 Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
                     val curTrack = state.tracks.getOrNull(state.currentTrackIndex)
-                    Text("موزیک و رادیو زنده", color = p.acc, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    val extM = state.externalMedia
+                    val showExt = !state.isMusicPlaying && (curTrack == null || extM.isPlaying) && extM.active
+                    Text(if (showExt) extM.sourceLabel else "موزیک و رادیو زنده", color = if (showExt) p.cool else p.acc, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                     Column {
-                        Text(curTrack?.title ?: if (state.radioPlaying) "LIVE FM · ${"%.1f".format(state.radioFreqMhz)}" else "موزیک سیستم / رادیو", color = p.tx, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(curTrack?.artist ?: "لمس برای پخش موزیک یا رادیو آنلاین", color = p.tx2, fontSize = 12.sp, maxLines = 1)
+                        Text(
+                            if (showExt) extM.title else (curTrack?.title ?: if (state.radioPlaying) "LIVE FM · ${"%.1f".format(state.radioFreqMhz)}" else "موزیک بلوتوث / رادیو"),
+                            color = p.tx, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (showExt) extM.artist else (curTrack?.artist ?: "لمس برای پخش موزیک یا رادیو آنلاین"),
+                            color = p.tx2, fontSize = 12.sp, maxLines = 1
+                        )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.SkipPrevious, null, tint = p.tx, modifier = Modifier.size(30.dp).clickable { vm.prevTrack() })
@@ -943,7 +982,7 @@ private fun AuroraMinimalCockpitLayout(state: DashUiState, vm: DashViewModel) {
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DashPill("مسیریابی ۳بعدی", p.accSoft, p.acc, icon = Icons.Rounded.TurnRight, onClick = { vm.openApp(DashAppId.NAV) })
-                    DashPill("کارپلی / AirPlay", p.track, p.cool, icon = Icons.Rounded.CastConnected, onClick = { vm.openApp(DashAppId.CARPLAY) })
+                    DashPill("ArsinCarPlay / Cast", p.track, p.cool, icon = Icons.Rounded.CastConnected, onClick = { vm.openApp(DashAppId.CARPLAY) })
                     DashPill("تغییر تم", p.track, p.tx, icon = Icons.Rounded.Palette, onClick = { vm.openApp(DashAppId.SETTINGS) })
                 }
             }
@@ -1008,7 +1047,7 @@ private fun ExecutiveBigFontCockpitLayout(state: DashUiState, vm: DashViewModel)
                 CompactGlowTile(Icons.Rounded.Build, "دیاگ فارسی", "پژو ۲۰۶", p.acc, { vm.openApp(DashAppId.DIAG) }, Modifier.weight(1f).fillMaxHeight())
             }
             Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                CompactGlowTile(Icons.Rounded.CastConnected, "کارپلی و کست", "Miracast / AirPlay", Color(0xFFA855F7), { vm.openApp(DashAppId.CARPLAY) }, Modifier.weight(1f).fillMaxHeight())
+                CompactGlowTile(Icons.Rounded.CastConnected, "کارپلی و کست", "ArsinCarPlay / Cast", Color(0xFFA855F7), { vm.openApp(DashAppId.CARPLAY) }, Modifier.weight(1f).fillMaxHeight())
                 CompactGlowTile(Icons.Rounded.Palette, "تم و فونت", "گالری تم‌ها", p.warn, { vm.openApp(DashAppId.SETTINGS) }, Modifier.weight(1f).fillMaxHeight())
             }
         }

@@ -5,9 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
-import ir.arsin.ultimatecardash.hardware.AirPlayCompanionCallbacks
+import ir.arsin.ultimatecardash.hardware.AstronomicalSunCalc
 import ir.arsin.ultimatecardash.hardware.AudioAndMediaEngine
 import ir.arsin.ultimatecardash.hardware.AudioDspEngine
+import ir.arsin.ultimatecardash.hardware.AvrcpMediaBridge
 import ir.arsin.ultimatecardash.hardware.BleTpmsScanner
 import ir.arsin.ultimatecardash.hardware.CanObdEngine
 import ir.arsin.ultimatecardash.hardware.CarPlayWirelessEngine
@@ -22,7 +23,10 @@ import ir.arsin.ultimatecardash.hardware.LiveWeatherClient
 import ir.arsin.ultimatecardash.hardware.LocationAndTrackEngine
 import ir.arsin.ultimatecardash.hardware.NavigationMath
 import ir.arsin.ultimatecardash.hardware.NavigationRemoteApi
+import ir.arsin.ultimatecardash.hardware.OfflineMapManager
+import ir.arsin.ultimatecardash.hardware.OfflineTileMath
 import ir.arsin.ultimatecardash.hardware.Peugeot206BodyCanDecoder
+import ir.arsin.ultimatecardash.hardware.RoadHazardEngine
 import ir.arsin.ultimatecardash.hardware.SportTuningController
 import ir.arsin.ultimatecardash.hardware.VehicleBodyDecoderEngine
 import ir.arsin.ultimatecardash.hardware.VoiceAssistantEngine
@@ -121,7 +125,8 @@ class DashViewModel(private val appContext: Context) {
             ),
             smartRules = SmartAutomationState(
                 vehicleName = prefs.vehicleName,
-                autoNightByClock = prefs.autoNightByClock,
+                autoNightMode = prefs.autoNightMode,
+                autoNightByClock = prefs.autoNightMode != AutoNightMode.MANUAL,
                 speedSensitiveVolume = prefs.speedSensitiveVolume,
                 speedLimitAlertKmh = prefs.speedLimitAlertKmh,
                 lowVoltageGuardEnabled = prefs.lowVoltageGuard,
@@ -182,6 +187,33 @@ class DashViewModel(private val appContext: Context) {
     private var lastAnnouncedStepIdx = -1
     private var routeSimJob: Job? = null
     private var mediaPosJob: Job? = null
+    private var autoNightJob: Job? = null
+    private var roadHazardSnapshot: RoadHazardEngine.OverpassRoadSnapshot? = null
+    private var lastHazardFetchLat = 0.0
+    private var lastHazardFetchLon = 0.0
+    private var lastHazardFetchMs = 0L
+    private var lastAnnouncedHazardId = -1L
+    private var maintDeltaAccumKm = 0f
+
+    val offlineMapManager = OfflineMapManager(
+        context = appContext,
+        scope = scope,
+        initialDownloadedIds = prefs.downloadedOfflineRegionsCsv.split(",").filter { it.isNotBlank() }.toSet(),
+        onStateUpdate = { om -> _state.update { it.copy(offlineMap = om) } },
+        onDownloadedRegionsChanged = { ids -> prefs.downloadedOfflineRegionsCsv = ids.joinToString(",") }
+    )
+
+    private val avrcpBridge = AvrcpMediaBridge(appContext) { meta ->
+        _state.update { st ->
+            st.copy(
+                externalMedia = meta,
+                activeAudioSource = if (meta.isPlaying && !st.isMusicPlaying && !st.radioPlaying) {
+                    if (meta.isBluetoothAvrcp) "BT Audio" else meta.sourceLabel.take(10)
+                } else st.activeAudioSource
+            )
+        }
+        refreshKnobs()
+    }
 
     private val locationEngine = LocationAndTrackEngine(
         context = appContext,
@@ -207,6 +239,21 @@ class DashViewModel(private val appContext: Context) {
                 val limit = st.smartRules.speedLimitAlertKmh
                 val overSpeed = limit > 0 && gps.speedKmh >= limit
                 val nextHist = if (deltaKm > 0f) (st.trip.speedSparkline + gps.speedKmh).takeLast(24) else st.trip.speedSparkline
+                val roadEval = roadHazardSnapshot?.let { RoadHazardEngine.evaluateProximity(gps.lat, gps.lon, it) }
+                val effectiveLimit = roadEval?.roadSpeedLimitKmh?.takeIf { it > 0 } ?: limit
+                val overSpeedLive = effectiveLimit > 0 && gps.speedKmh >= (effectiveLimit + 5)
+
+                // Accumulate distance into maintenance reminders smoothly every 1 km
+                maintDeltaAccumKm += deltaKm
+                val nextMaint = if (maintDeltaAccumKm >= 1.0f) {
+                    val dec = maintDeltaAccumKm.toInt()
+                    maintDeltaAccumKm -= dec
+                    val list = st.tpms.maintenance.map { m ->
+                        if (m.intervalKm > 0) m.copy(remainingKm = (m.remainingKm - dec).coerceAtLeast(0)) else m
+                    }
+                    persistMaintenanceList(list)
+                    list
+                } else st.tpms.maintenance
 
                 // Real-time road-snapping map-matching onto active OSRM route!
                 val matchedRoute = st.activeRoute?.let { r ->
@@ -264,11 +311,21 @@ class DashViewModel(private val appContext: Context) {
                     )
                 } else st.sport
 
+                val nextRoadSafety = if (roadEval != null) {
+                    st.roadSafety.copy(
+                        roadSpeedLimitKmh = roadEval.roadSpeedLimitKmh,
+                        nearestHazard = roadEval.nearestHazard,
+                        nearestHazardDistM = roadEval.nearestHazardDistM
+                    )
+                } else st.roadSafety
+
                 st.copy(
                     gps = gps,
                     activeRoute = matchedRoute,
-                    speedWarningActive = overSpeed,
+                    roadSafety = nextRoadSafety,
+                    speedWarningActive = overSpeed || overSpeedLive,
                     sport = nextSport,
+                    tpms = st.tpms.copy(maintenance = nextMaint),
                     obd = if (!st.obd.connected) st.obd.copy(speedKmh = gps.speedKmh.roundToInt(), gear = gear) else st.obd,
                     trip = st.trip.copy(
                         tripAKm = nextTripA,
@@ -277,6 +334,11 @@ class DashViewModel(private val appContext: Context) {
                         speedSparkline = nextHist
                     )
                 )
+            }
+            if (gps.hasFix) {
+                maybeFetchRoadHazards(gps.lat, gps.lon)
+                announceApproachingHazardIfNeeded()
+                applyAutoNightIfEnabled()
             }
             applySpeedSensitiveVolume(gps.speedKmh)
         },
@@ -311,48 +373,6 @@ class DashViewModel(private val appContext: Context) {
     val carPlayEngine = CarPlayWirelessEngine(
         context = appContext,
         scope = scope,
-        callbacks = object : AirPlayCompanionCallbacks {
-            override fun onRemoteCommand(cmd: String) {
-                scope.launch {
-                    when (cmd) {
-                        "play" -> togglePlayPause()
-                        "next" -> nextTrack()
-                        "prev" -> prevTrack()
-                        "vol_up" -> adjustVolume(+8)
-                        "vol_down" -> adjustVolume(-8)
-                        "mute" -> toggleMute()
-                        "eco" -> setSportDriveMode(SportDriveMode.ECO)
-                        "sport" -> setSportDriveMode(SportDriveMode.SPORT)
-                        "sport_plus" -> setSportDriveMode(SportDriveMode.SPORT_PLUS_TUNED)
-                        "siri" -> startVoiceAssistant()
-                        "temp_up" -> adjustClimateLeft(+1)
-                        "temp_down" -> adjustClimateLeft(-1)
-                    }
-                }
-            }
-
-            override fun onRemoteNavigate(destination: String) {
-                scope.launch {
-                    openApp(DashAppId.NAV)
-                    searchPlaces(destination)
-                    showToast("مقصد از آیفون دریافت شد: $destination")
-                }
-            }
-
-            override fun onRemoteCastVideoUrl(videoUrl: String) {
-                scope.launch {
-                    openApp(DashAppId.VIDEOS)
-                    openVideo(videoUrl)
-                    showToast("پخش ویدیوی ارسالی از آیفون ✓")
-                }
-            }
-
-            override fun getCarStatusJson(): String {
-                val st = _state.value
-                val spd = if (st.obd.connected) st.obd.speedKmh else st.gps.speedKmh.roundToInt()
-                return """{"speed":$spd,"rpm":${st.obd.rpm},"coolant":${st.obd.coolantTempC},"volts":"${"%.1f".format(st.obd.batteryVolts)}","mode":"${st.sport.driveMode.labelEn}"}"""
-            }
-        },
         onStateUpdate = { cp -> _state.update { it.copy(carPlay = cp) } }
     )
 
@@ -481,9 +501,8 @@ class DashViewModel(private val appContext: Context) {
 
     fun start() {
         levelEngine.setOffsets(prefs.pitchZeroOffset, prefs.rollZeroOffset)
-        val restoredMaint = _state.value.tpms.maintenance.map { item ->
-            item.copy(remainingKm = prefs.getMaintenanceRemainingKm(item.id, item.remainingKm))
-        }
+        val restoredMaint = loadMaintenanceListFromPrefs()
+        val restoredDock = loadDockSlotsFromPrefs()
         val trainedWake = voiceEngine.loadSavedWakeTemplate(prefs.wakeTemplateCsv)
         val restoredPlaces = loadSavedPlacesFromPrefs()
         _state.update {
@@ -491,11 +510,20 @@ class DashViewModel(private val appContext: Context) {
                 volumeLevel = audioEngine.getSystemVolumePercent(),
                 assistantWakeTrained = trainedWake,
                 savedPlaces = restoredPlaces,
+                dockSlots = restoredDock,
+                offlineMap = offlineMapManager.currentState(),
                 track = it.track.copy(bestZeroToHundredSec = prefs.bestZeroToHundredSec.takeIf { b -> b > 0f }),
                 tpms = it.tpms.copy(maintenance = restoredMaint)
             )
         }
         applyAutoNightIfEnabled()
+        autoNightJob?.cancel()
+        autoNightJob = scope.launch {
+            while (isActive) {
+                delay(60_000L)
+                applyAutoNightIfEnabled()
+            }
+        }
         voiceEngine.initTts()
         // Only start ZERO-BEEP silent AudioRecord wake engine if user explicitly enabled AND trained their voice print!
         if (prefs.wakeWordEnabled && trainedWake) {
@@ -513,6 +541,7 @@ class DashViewModel(private val appContext: Context) {
         dspEngine.applyState(initDsp.enabled, initDsp.bandsDb, initDsp.bassBoostPct, initDsp.virtualizerPct)
         bodyDecoderEngine.setState(_state.value.body)
         bodyDecoderEngine.start()
+        avrcpBridge.start()
         carPlayEngine.inspectEnvironment()
         locationEngine.start()
         levelEngine.start()
@@ -539,6 +568,9 @@ class DashViewModel(private val appContext: Context) {
         ringLoopJob?.cancel()
         routeSimJob?.cancel()
         mediaPosJob?.cancel()
+        autoNightJob?.cancel()
+        offlineMapManager.cancelDownload()
+        avrcpBridge.stop()
         bleTpmsScanner.stopScan()
         locationEngine.stop()
         levelEngine.stop()
@@ -554,12 +586,30 @@ class DashViewModel(private val appContext: Context) {
     }
 
     fun onPermissionsGranted() {
-        locationEngine.start()
+        locationEngine.restart()
         refreshMediaLibraries()
         refreshDeviceContacts()
         if (_state.value.assistantWakeWordEnabled && _state.value.assistantWakeTrained) {
             voiceEngine.setAlwaysOnWakeEnabled(true, _state.value.persian)
         }
+    }
+
+    fun refreshLocationBinding() {
+        locationEngine.start()
+        avrcpBridge.refreshMediaSessions()
+    }
+
+    fun requestFreshGpsFix() {
+        if (!locationEngine.hasLocationPermission()) {
+            showToast("ابتدا مجوز موقعیت (GPS) را تأیید کنید")
+            return
+        }
+        if (!locationEngine.isLocationServiceEnabled()) {
+            showToast("سرویس مکان‌یاب (GPS) دستگاه خاموش است — از تنظیمات روشن کنید")
+            return
+        }
+        locationEngine.requestImmediateFix()
+        showToast("در حال دریافت موقعیت دقیق GPS / Fused...")
     }
 
     private fun startMediaPositionLoop() {
@@ -576,12 +626,25 @@ class DashViewModel(private val appContext: Context) {
     }
 
     private fun applyAutoNightIfEnabled() {
-        val rules = _state.value.smartRules
-        if (!rules.autoNightByClock) return
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val shouldDark = hour >= rules.nightStartHour || hour < rules.nightEndHour
-        if (shouldDark != _state.value.darkTheme) {
-            _state.update { it.copy(darkTheme = shouldDark) }
+        val st = _state.value
+        val rules = st.smartRules
+        val sun = AstronomicalSunCalc.computeForNow(st.gps.lat, st.gps.lon)
+        val shouldDark = when (rules.autoNightMode) {
+            AutoNightMode.MANUAL -> null
+            AutoNightMode.SUNRISE_SUNSET_GPS -> sun.isNightNow
+            AutoNightMode.FIXED_CLOCK -> {
+                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                hour >= rules.nightStartHour || hour < rules.nightEndHour
+            }
+        }
+        _state.update { cur ->
+            cur.copy(
+                darkTheme = shouldDark ?: cur.darkTheme,
+                smartRules = cur.smartRules.copy(
+                    sunriseLabel = sun.sunriseLabel,
+                    sunsetLabel = sun.sunsetLabel
+                )
+            )
         }
     }
 
@@ -788,7 +851,6 @@ class DashViewModel(private val appContext: Context) {
         val st = _state.value
         return when {
             st.screenBlackout -> { _state.update { it.copy(screenBlackout = false) }; true }
-            st.carPlay.airCastFullscreen -> { carPlayEngine.toggleFullscreen(false); true }
             st.videoFullscreen -> { _state.update { it.copy(videoFullscreen = false) }; true }
             st.knobPanelSide >= 0 -> { _state.update { it.copy(knobPanelSide = -1) }; true }
             st.assistantListening || st.assistantReply.isNotBlank() -> { dismissAssistant(); true }
@@ -958,9 +1020,135 @@ class DashViewModel(private val appContext: Context) {
     }
 
     fun setAutoNightByClock(on: Boolean) {
-        prefs.autoNightByClock = on
-        _state.update { it.copy(smartRules = it.smartRules.copy(autoNightByClock = on)) }
-        if (on) applyAutoNightIfEnabled()
+        setAutoNightMode(if (on) AutoNightMode.SUNRISE_SUNSET_GPS else AutoNightMode.MANUAL)
+    }
+
+    fun setAutoNightMode(mode: AutoNightMode) {
+        prefs.autoNightMode = mode
+        _state.update {
+            it.copy(
+                smartRules = it.smartRules.copy(
+                    autoNightMode = mode,
+                    autoNightByClock = mode != AutoNightMode.MANUAL
+                )
+            )
+        }
+        applyAutoNightIfEnabled()
+        showToast("تغییر خودکار تم شب/روز: ${mode.labelFa}")
+    }
+
+    // --- Customizable Bottom Dock Shortcuts (Feature 1) ---
+
+    fun openDockSlot(slot: DockSlotItem) {
+        if (slot.type == "android") {
+            launchAndroidApp(slot.targetId)
+        } else {
+            val app = DashAppId.entries.firstOrNull { it.id == slot.targetId } ?: DashAppId.HOME
+            openApp(app)
+        }
+    }
+
+    fun updateDockSlot(slotIndex: Int, item: DockSlotItem) {
+        val cur = _state.value.dockSlots.toMutableList()
+        if (slotIndex !in cur.indices) return
+        cur[slotIndex] = item
+        persistDockSlots(cur)
+        _state.update { it.copy(dockSlots = cur) }
+        showToast("میانبر نوار پایین به‌روز شد: ${item.labelFa} ✓")
+    }
+
+    fun resetDefaultDockSlots() {
+        val defaults = defaultDockSlots()
+        persistDockSlots(defaults)
+        _state.update { it.copy(dockSlots = defaults) }
+        showToast("نوار میانبر پایین به حالت پیش‌فرض بازگشت ✓")
+    }
+
+    private fun loadDockSlotsFromPrefs(): List<DockSlotItem> = runCatching {
+        val raw = prefs.customDockSlotsJson
+        if (raw.isBlank()) return defaultDockSlots()
+        val arr = JSONArray(raw)
+        if (arr.length() == 0) return defaultDockSlots()
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            DockSlotItem(o.getString("type"), o.getString("id"), o.getString("fa"), o.getString("en"))
+        }
+    }.getOrElse { defaultDockSlots() }
+
+    private fun persistDockSlots(list: List<DockSlotItem>) {
+        val arr = JSONArray()
+        list.forEach { s ->
+            arr.put(JSONObject().put("type", s.type).put("id", s.targetId).put("fa", s.labelFa).put("en", s.labelEn))
+        }
+        prefs.customDockSlotsJson = arr.toString()
+    }
+
+    // --- Offline Iran / Regional Map Downloader (Feature 2) ---
+
+    fun downloadOfflineRegion(preset: OfflineRegionPreset) {
+        offlineMapManager.startDownloadRegion(preset)
+        showToast("شروع دانلود نقشه آفلاین ${preset.nameFa}...")
+    }
+
+    fun downloadCurrentGpsOfflineArea() {
+        val g = _state.value.gps
+        downloadOfflineRegion(OfflineTileMath.buildCurrentAreaPreset(g.lat, g.lon))
+    }
+
+    fun cancelOfflineDownload() = offlineMapManager.cancelDownload()
+    fun clearOfflineMapCache() {
+        offlineMapManager.clearOfflineCache()
+        showToast("کش نقشه آفلاین پاک شد ✓")
+    }
+
+    // --- OSM Road Speed Limit, Speed Cameras & Speed Bumps (Feature 3) ---
+
+    private fun maybeFetchRoadHazards(lat: Double, lon: Double) {
+        val now = System.currentTimeMillis()
+        val movedM = if (lastHazardFetchLat == 0.0) Double.MAX_VALUE
+        else NavigationMath.haversineMeters(lastHazardFetchLat, lastHazardFetchLon, lat, lon)
+        if (movedM < 1800.0 && now - lastHazardFetchMs < 65_000L) return
+        lastHazardFetchLat = lat
+        lastHazardFetchLon = lon
+        lastHazardFetchMs = now
+        scope.launch(Dispatchers.IO) {
+            val snap = RoadHazardEngine.fetchAround(lat, lon) ?: return@launch
+            roadHazardSnapshot = snap
+            val eval = RoadHazardEngine.evaluateProximity(lat, lon, snap)
+            _state.update {
+                it.copy(
+                    roadSafety = RoadSafetyState(
+                        roadSpeedLimitKmh = eval.roadSpeedLimitKmh,
+                        nearestHazard = eval.nearestHazard,
+                        nearestHazardDistM = eval.nearestHazardDistM,
+                        cachedHazardsCount = snap.hazards.size,
+                        lastFetchLabel = "OSM زنده (${snap.hazards.size} دوربین/سرعت‌گیر)"
+                    )
+                )
+            }
+        }
+    }
+
+    fun refreshRoadHazardsNow() {
+        lastHazardFetchMs = 0L
+        val g = _state.value.gps
+        maybeFetchRoadHazards(g.lat, g.lon)
+        showToast("در حال دریافت محدودیت سرعت و دوربین‌های OSM اطراف...")
+    }
+
+    private fun announceApproachingHazardIfNeeded() {
+        val st = _state.value
+        val hz = st.roadSafety.nearestHazard ?: return
+        if (hz.id == lastAnnouncedHazardId || st.navVoiceMuted) return
+        if (st.roadSafety.nearestHazardDistM in 30..380) {
+            lastAnnouncedHazardId = hz.id
+            val msg = when (hz.type) {
+                "camera" -> "دوربین کنترل سرعت در ${st.roadSafety.nearestHazardDistM} متری"
+                "toll" -> "ایستگاه عوارضی در ${st.roadSafety.nearestHazardDistM} متری"
+                else -> "سرعت‌گیر در ${st.roadSafety.nearestHazardDistM} متری"
+            }
+            voiceEngine.speak(msg, true)
+        }
     }
 
     fun setSpeedSensitiveVolume(on: Boolean) {
@@ -1227,15 +1415,26 @@ class DashViewModel(private val appContext: Context) {
         }
     }
 
-    // --- Wireless Apple CarPlay Hub (3-Tier: Native Chip / Carlinkit USB / Zero-Chip AirCast) ---
+    // --- Clean 4-Mode Real CarPlay & Cast Hub (ArsinCarPlay / Native Chip / Carlinkit USB / Miracast) ---
 
     fun refreshCarPlayHub() = carPlayEngine.inspectEnvironment()
     fun setCarPlayMode(mode: CarPlayMode) = carPlayEngine.selectMode(mode)
-    fun toggleCarPlaySidebar() = carPlayEngine.toggleSidebar()
+
+    fun launchArsinCarPlay() {
+        if (!carPlayEngine.launchArsinCarPlay()) {
+            showToast("ArsinCarPlay هنوز نصب نشده — برای دانلود از GitHub روی دکمه دانلود بزنید")
+        }
+    }
+
+    fun openArsinCarPlayDownload() {
+        if (!carPlayEngine.openArsinCarPlayDownload()) {
+            showToast("باز کردن لینک GitHub ممکن نشد — github.com/ArsinShaabani/ArsinCarPlay")
+        }
+    }
 
     fun launchNativeCarPlay() {
         if (!carPlayEngine.launchNativeChipCarPlay()) {
-            showToast("اپ چیپ داخلی (ZLINK/TLink/CarLink) روی این مانیتور یافت نشد — از حالت Carlinkit یا AirCast استفاده کنید!")
+            showToast("اپ چیپ داخلی (ZLINK/TLink/CarLink) روی این مانیتور یافت نشد — از ArsinCarPlay یا دانگل Carlinkit استفاده کنید!")
         }
     }
 
@@ -1249,26 +1448,18 @@ class DashViewModel(private val appContext: Context) {
         startVoiceAssistant()
     }
 
-    fun toggleAirCastReceiver() = carPlayEngine.toggleAirCastServer()
-    fun clearAirCastFrame() = carPlayEngine.clearLiveCastFrame()
-    fun toggleAirCastFullscreen(force: Boolean? = null) = carPlayEngine.toggleFullscreen(force)
     fun scanMiracastPeers() = carPlayEngine.scanMiracastPeers()
     fun launchExternalProjectionApp(pkg: String, label: String) {
         if (!carPlayEngine.launchExternalApp(pkg, label)) {
             showToast("برنامه $label روی دستگاه پیدا نشد")
         }
     }
-    fun openWirelessDisplayCast() {
+    fun openNativeWirelessDisplaySettings() {
         if (!carPlayEngine.openNativeWirelessDisplaySettings()) {
-            showToast("این دستگاه منوی Cast سیستمی ندارد — از QR Code همین صفحه استفاده کنید")
+            showToast("این دستگاه منوی Cast سیستمی ندارد")
         }
     }
-
-    fun launchThirdPartyAirPlay() {
-        if (!carPlayEngine.launchThirdPartyAirPlay()) {
-            showToast("اپ جانبی AirScreen / AirReceiver روی مانیتور یافت نشد — از AirPlay Pro داخلی استفاده کنید")
-        }
-    }
+    fun openWirelessDisplayCast() = openNativeWirelessDisplaySettings()
 
     // --- OTA GitHub Releases Auto-Updater ---
 
@@ -1475,16 +1666,82 @@ class DashViewModel(private val appContext: Context) {
     }
 
     fun resetMaintenanceItem(id: String) {
-        _state.update { st ->
-            val updated = st.tpms.maintenance.map { item ->
-                if (item.id == id) {
-                    prefs.setMaintenanceRemainingKm(id, item.intervalKm)
-                    item.copy(remainingKm = item.intervalKm)
-                } else item
-            }
-            st.copy(tpms = st.tpms.copy(maintenance = updated))
+        val updated = _state.value.tpms.maintenance.map { item ->
+            if (item.id == id) {
+                prefs.setMaintenanceRemainingKm(id, item.intervalKm)
+                item.copy(remainingKm = item.intervalKm)
+            } else item
         }
-        showToast("Maintenance interval reset")
+        persistMaintenanceList(updated)
+        _state.update { it.copy(tpms = it.tpms.copy(maintenance = updated)) }
+        showToast("دوره سرویس با موفقیت صفر و بازنشانی شد ✓")
+    }
+
+    fun addCustomMaintenanceItem(titleFa: String, intervalKm: Int, dueDateLabel: String = "") {
+        val cleanTitle = titleFa.trim()
+        if (cleanTitle.isBlank()) return
+        val newItem = MaintenanceItem(
+            id = "custom_${System.currentTimeMillis()}",
+            titleEn = cleanTitle,
+            titleFa = cleanTitle,
+            intervalKm = intervalKm.coerceAtLeast(0),
+            remainingKm = intervalKm.coerceAtLeast(0),
+            dueDateLabel = dueDateLabel.trim(),
+            isCustom = true
+        )
+        val updated = listOf(newItem) + _state.value.tpms.maintenance
+        persistMaintenanceList(updated)
+        _state.update { it.copy(tpms = it.tpms.copy(maintenance = updated)) }
+        showToast("یادآور «$cleanTitle» اضافه شد ✓")
+    }
+
+    fun deleteMaintenanceItem(id: String) {
+        val updated = _state.value.tpms.maintenance.filterNot { it.id == id }
+        persistMaintenanceList(updated)
+        _state.update { it.copy(tpms = it.tpms.copy(maintenance = updated)) }
+        showToast("یادآور حذف شد")
+    }
+
+    private fun loadMaintenanceListFromPrefs(): List<MaintenanceItem> {
+        val raw = prefs.customMaintenanceJson
+        if (raw.isNotBlank()) {
+            val parsed = runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    MaintenanceItem(
+                        id = o.getString("id"),
+                        titleEn = o.optString("en", o.getString("fa")),
+                        titleFa = o.getString("fa"),
+                        intervalKm = o.optInt("intKm", 0),
+                        remainingKm = o.optInt("remKm", 0),
+                        dueDateLabel = o.optString("due", ""),
+                        isCustom = o.optBoolean("custom", false)
+                    )
+                }
+            }.getOrNull()
+            if (!parsed.isNullOrEmpty()) return parsed
+        }
+        return _state.value.tpms.maintenance.map { item ->
+            item.copy(remainingKm = prefs.getMaintenanceRemainingKm(item.id, item.remainingKm))
+        }
+    }
+
+    private fun persistMaintenanceList(list: List<MaintenanceItem>) {
+        val arr = JSONArray()
+        list.forEach { m ->
+            arr.put(
+                JSONObject()
+                    .put("id", m.id)
+                    .put("en", m.titleEn)
+                    .put("fa", m.titleFa)
+                    .put("intKm", m.intervalKm)
+                    .put("remKm", m.remainingKm)
+                    .put("due", m.dueDateLabel)
+                    .put("custom", m.isCustom)
+            )
+        }
+        prefs.customMaintenanceJson = arr.toString()
     }
 
     fun resetTripA() {
@@ -1691,12 +1948,30 @@ class DashViewModel(private val appContext: Context) {
         }
     }
 
-    // --- Media & Radio ---
+    // --- Media, Bluetooth AVRCP & Radio ---
 
     fun playTrack(index: Int) = audioEngine.playTrack(index)
-    fun togglePlayPause() = audioEngine.togglePlayPause()
-    fun nextTrack() = audioEngine.nextTrack(_state.value.shuffleEnabled)
-    fun prevTrack() = audioEngine.prevTrack()
+    fun togglePlayPause() {
+        val st = _state.value
+        if (!st.isMusicPlaying && st.tracks.isEmpty() && st.externalMedia.active && avrcpBridge.dispatchTransport("toggle")) {
+            return
+        }
+        audioEngine.togglePlayPause()
+    }
+    fun nextTrack() {
+        val st = _state.value
+        if (!st.isMusicPlaying && st.tracks.isEmpty() && st.externalMedia.active && avrcpBridge.dispatchTransport("next")) {
+            return
+        }
+        audioEngine.nextTrack(st.shuffleEnabled)
+    }
+    fun prevTrack() {
+        val st = _state.value
+        if (!st.isMusicPlaying && st.tracks.isEmpty() && st.externalMedia.active && avrcpBridge.dispatchTransport("prev")) {
+            return
+        }
+        audioEngine.prevTrack()
+    }
     fun seekMediaTo(ms: Long) {
         audioEngine.seekTo(ms)
         _state.update { it.copy(mediaPositionMs = ms) }

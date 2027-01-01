@@ -304,11 +304,101 @@ data class VehicleBodyState(
 }
 
 enum class CarPlayMode(val id: String, val labelFa: String, val labelEn: String) {
+    ARSIN_CARPLAY("arsin_carplay", "ArsinCarPlay (بدون چیپ · اپ مکمل)", "ArsinCarPlay (Chip-less Companion)"),
     NATIVE_CHIP("native", "مانیتور دارای چیپ (ZLINK / TLink)", "Native MFi Chip (ZLINK / TLink)"),
-    USB_CARLINKIT("carlinkit", "دانگل Carlinkit (بومی H.264)", "Carlinkit USB (Native H.264)"),
-    WIRELESS_AIRCAST("aircast", "AirPlay Pro (بدون چیپ)", "Zero-Chip AirPlay Pro + Cast"),
-    MIRACAST_MIRROR("miracast", "میرورکست و آینه‌سازی صفحه", "Miracast & Wi-Fi Direct Mirror")
+    USB_CARLINKIT("carlinkit", "دانگل USB Carlinkit (H.264)", "Carlinkit USB Dongle (H.264)"),
+    MIRACAST_MIRROR("miracast", "میرورکست و کست بی‌سیم", "Miracast & Wireless Cast")
 }
+
+/** Auto Day/Night theme policy (Manual, GPS Astronomical Sunrise/Sunset, or Fixed Clock 19:00-06:00) */
+enum class AutoNightMode(val id: String, val labelFa: String, val labelEn: String) {
+    MANUAL("manual", "دستی", "Manual"),
+    SUNRISE_SUNSET_GPS("solar_gps", "طلوع و غروب خورشید (GPS)", "GPS Sunrise / Sunset"),
+    FIXED_CLOCK("clock", "ساعتی (۱۹ تا ۶)", "Clock (19:00–06:00)");
+
+    companion object {
+        fun fromId(id: String): AutoNightMode = entries.firstOrNull { it.id == id } ?: MANUAL
+    }
+}
+
+/** Customizable Bottom Dock Shortcut Slot (either built-in DashAppId or any installed Android package!) */
+@Immutable
+data class DockSlotItem(
+    val type: String, // "builtin" | "android"
+    val targetId: String, // DashAppId.id or Android packageName
+    val labelFa: String,
+    val labelEn: String
+)
+
+fun defaultDockSlots(): List<DockSlotItem> = listOf(
+    DockSlotItem("builtin", DashAppId.HOME.id, DashAppId.HOME.labelFa, DashAppId.HOME.labelEn),
+    DockSlotItem("builtin", DashAppId.NAV.id, DashAppId.NAV.labelFa, DashAppId.NAV.labelEn),
+    DockSlotItem("builtin", DashAppId.MEDIA.id, DashAppId.MEDIA.labelFa, DashAppId.MEDIA.labelEn),
+    DockSlotItem("builtin", DashAppId.CARPLAY.id, DashAppId.CARPLAY.labelFa, DashAppId.CARPLAY.labelEn),
+    DockSlotItem("builtin", DashAppId.SPORT.id, DashAppId.SPORT.labelFa, DashAppId.SPORT.labelEn),
+    DockSlotItem("builtin", DashAppId.DIAG.id, DashAppId.DIAG.labelFa, DashAppId.DIAG.labelEn)
+)
+
+/** Real-time OSM Road Hazard (speed camera, speed bump, toll booth) */
+@Immutable
+data class RoadHazard(
+    val id: Long,
+    val type: String, // "camera" | "bump" | "toll"
+    val lat: Double,
+    val lon: Double,
+    val labelFa: String,
+    val maxSpeedKmh: Int = 0
+)
+
+@Immutable
+data class RoadSafetyState(
+    val roadSpeedLimitKmh: Int = 0, // 0 = unknown
+    val nearestHazard: RoadHazard? = null,
+    val nearestHazardDistM: Int = 0,
+    val cachedHazardsCount: Int = 0,
+    val lastFetchLabel: String = ""
+)
+
+@Immutable
+data class OfflineRegionPreset(
+    val id: String,
+    val nameFa: String,
+    val nameEn: String,
+    val minLat: Double,
+    val maxLat: Double,
+    val minLon: Double,
+    val maxLon: Double,
+    val minZoom: Int,
+    val maxZoom: Int,
+    val approxSizeMb: Int
+)
+
+@Immutable
+data class OfflineMapState(
+    val downloading: Boolean = false,
+    val activeRegionId: String = "",
+    val activeRegionName: String = "",
+    val downloadedTiles: Int = 0,
+    val totalTiles: Int = 0,
+    val cacheSizeMb: Float = 0f,
+    val downloadedRegionIds: Set<String> = emptySet(),
+    val statusText: String = "آماده دانلود نقشه آفلاین شهرها و جاده‌های ایران"
+)
+
+/** Live External Media / Chinese Head Unit Bluetooth AVRCP Metadata */
+@Immutable
+data class ExternalMediaMetadata(
+    val active: Boolean = false,
+    val sourceLabel: String = "",
+    val packageName: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val isPlaying: Boolean = false,
+    val isBluetoothAvrcp: Boolean = false,
+    val albumArtBytes: ByteArray? = null,
+    val artSeq: Int = 0
+)
 
 /** StradaOS-inspired visual cockpit layout themes selectable from the live Theme Gallery */
 enum class CockpitLayoutTheme(
@@ -366,39 +456,22 @@ data class LiveNotificationItem(
 
 @Immutable
 data class CarPlayHubState(
-    val mode: CarPlayMode = CarPlayMode.WIRELESS_AIRCAST,
+    val mode: CarPlayMode = CarPlayMode.ARSIN_CARPLAY,
+    val arsinCarPlayInstalled: Boolean = false,
+    val arsinCarPlayPackage: String? = null,
+    val arsinCarPlayLabel: String? = null,
     val nativeAppName: String? = null,
     val nativeAppPackage: String? = null,
-    val thirdPartyAirPlayName: String? = null,
-    val thirdPartyAirPlayPkg: String? = null,
-    val externalCarPlayAppName: String? = null,
-    val externalCarPlayAppPkg: String? = null,
     val externalAndroidAutoName: String? = null,
     val externalAndroidAutoPkg: String? = null,
     val miracastPeers: List<String> = emptyList(),
     val miracastScanning: Boolean = false,
     val miracastStatus: String = "آماده اتصال بی‌سیم Miracast / Wi-Fi Direct",
-    val airCastFullscreen: Boolean = false,
     val carlinkitConnected: Boolean = false,
     val carlinkitDeviceInfo: String = "دانگل متصل نیست (VID 0x1314)",
     val carlinkitStreaming: Boolean = false,
-    val airCastRunning: Boolean = false,
-    val airCastUrl: String = "http://192.168.43.1:8765",
-    val airCastPort: Int = 8765,
-    val airPlayPort: Int = 7000,
-    val airCastMdnsActive: Boolean = false,
-    val airPlayBonjourActive: Boolean = false,
-    val airCastConnectedClient: String? = null,
-    val liveCastFrameBytes: ByteArray? = null,
-    val liveCastFrameSeq: Int = 0,
-    val liveCastVideoUrl: String? = null,
-    val liveCastUploadedVideoPath: String? = null,
-    val liveCastStreamError: String = "",
-    val showCarPlaySidebar: Boolean = true,
-    val wirelessAutoConnect: Boolean = true,
-    val siriListening: Boolean = false,
     val logs: List<String> = listOf(
-        "CarPlay & Live Cast Studio v3.0 آماده — پشتیبانی از چیپ MFi، دانگل Carlinkit H.264، AirPlay Bonjour و ارسال بدون خطای عکس/ویدیو/دوربین"
+        "مرکز اتصال CarPlay & Cast v3.3 آماده — ArsinCarPlay (بدون چیپ)، چیپ سخت‌افزاری ZLINK/TLink، دانگل USB Carlinkit و Miracast واقعی"
     )
 )
 
@@ -657,7 +730,9 @@ data class MaintenanceItem(
     val titleEn: String,
     val titleFa: String,
     val intervalKm: Int,
-    val remainingKm: Int
+    val remainingKm: Int,
+    val dueDateLabel: String = "",
+    val isCustom: Boolean = false
 )
 
 @Immutable
@@ -698,7 +773,10 @@ data class TripComputerState(
 @Immutable
 data class SmartAutomationState(
     val vehicleName: String = "Peugeot 206",
+    val autoNightMode: AutoNightMode = AutoNightMode.MANUAL,
     val autoNightByClock: Boolean = false,
+    val sunriseLabel: String = "--:--",
+    val sunsetLabel: String = "--:--",
     val nightStartHour: Int = 19,
     val nightEndHour: Int = 6,
     val speedSensitiveVolume: Boolean = true,
@@ -991,7 +1069,12 @@ data class GpsState(
     val speedKmh: Float = 0f,
     val bearingDeg: Float = 0f,
     val altitudeM: Float = 1190f,
-    val satellites: Int = 0
+    val satellites: Int = 0,
+    val accuracyM: Float = 999f,
+    val provider: String = "",
+    val permissionGranted: Boolean = false,
+    val locationEnabled: Boolean = true,
+    val fixEpochMs: Long = 0L
 )
 
 @Immutable
@@ -1042,6 +1125,10 @@ data class DashUiState(
     val uiFontScale: Float = 1.08f,
     val uiTouchScale: Float = 1.0f,
     val statusBarObdPins: Set<String> = setOf("rpm", "volts", "weather"),
+    val dockSlots: List<DockSlotItem> = defaultDockSlots(),
+    val roadSafety: RoadSafetyState = RoadSafetyState(),
+    val offlineMap: OfflineMapState = OfflineMapState(),
+    val externalMedia: ExternalMediaMetadata = ExternalMediaMetadata(),
     val persian: Boolean = false,
     val metricUnits: Boolean = true,
     val onScreenKnobsMode: OnScreenKnobsMode = OnScreenKnobsMode.PINNED_COCKPIT,

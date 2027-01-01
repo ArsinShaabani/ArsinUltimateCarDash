@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,8 +50,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import ir.arsin.ultimatecardash.core.AutoNightMode
 import ir.arsin.ultimatecardash.core.CockpitLayoutTheme
+import ir.arsin.ultimatecardash.core.DashAppId
+import ir.arsin.ultimatecardash.core.DockSlotItem
 import ir.arsin.ultimatecardash.core.NavRouterProvider
+import ir.arsin.ultimatecardash.hardware.OfflineTileMath
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -307,6 +313,62 @@ private fun CockpitAndStyleTab(state: DashUiState, vm: DashViewModel) {
                     }
                 }
 
+                // Admin Controls: Customizable Bottom Dock Shortcuts (Built-in OR Installed Android Apps!)
+                var editingDockSlotIdx by remember { mutableIntStateOf(-1) }
+                DashCard(backgroundColor = p.track.copy(alpha = 0.55f), radius = 18.dp, topAccentBar = p.cool) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("شخصی‌سازی ۶ میانبر نوار پایین (Dock · اپ داخلی یا اندرویدی)", color = p.tx, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                            DashPill("پیش‌فرض", p.card, p.tx2, onClick = { vm.resetDefaultDockSlots(); editingDockSlotIdx = -1 })
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.dockSlots.forEachIndexed { idx, slot ->
+                                val sel = editingDockSlotIdx == idx
+                                DashActionButton(
+                                    label = "${idx + 1}. ${slot.labelFa.take(8)}",
+                                    accent = sel,
+                                    height = 36.dp,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { editingDockSlotIdx = if (sel) -1 else idx }
+                                )
+                            }
+                        }
+                        if (editingDockSlotIdx in state.dockSlots.indices) {
+                            Text("اپلیکیشن جدید برای دکمه شماره ${editingDockSlotIdx + 1} انتخاب کنید:", color = p.acc, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("اپ‌های داخلی Arsin:", color = p.tx2, fontSize = 10.sp)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(DashAppId.entries) { app ->
+                                    DashPill(
+                                        text = app.labelFa,
+                                        backgroundColor = p.card,
+                                        foregroundColor = p.tx,
+                                        onClick = {
+                                            vm.updateDockSlot(editingDockSlotIdx, DockSlotItem("builtin", app.id, app.labelFa, app.labelEn))
+                                            editingDockSlotIdx = -1
+                                        }
+                                    )
+                                }
+                            }
+                            if (state.androidApps.isNotEmpty()) {
+                                Text("اپ‌های اندروید نصب‌شده (نشان، بلد، اسپاتیفای، تلگرام...):", color = p.tx2, fontSize = 10.sp)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(state.androidApps.take(25)) { extApp ->
+                                        DashPill(
+                                            text = extApp.label,
+                                            backgroundColor = p.accSoft,
+                                            foregroundColor = p.acc,
+                                            onClick = {
+                                                vm.updateDockSlot(editingDockSlotIdx, DockSlotItem("android", extApp.packageName, extApp.label, extApp.label))
+                                                editingDockSlotIdx = -1
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Admin Controls: Pin up to 4 Live OBD Metrics to Top StatusBar + JSON Backup/Restore!
                 DashCard(backgroundColor = p.track.copy(alpha = 0.55f), radius = 18.dp, topAccentBar = p.warn) {
                     Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -487,7 +549,28 @@ private fun SmartCarRulesTab(state: DashUiState, vm: DashViewModel) {
     ) {
         Text(tr("Smart Car Automation & Safety Rules", "قوانین هوشمند و ایمنی رانندگی"), color = p.tx, fontSize = 19.sp, fontWeight = FontWeight.Bold)
 
-        SettingSwitchRow(tr("Auto Day/Night Theme by Clock (19:00–06:00)", "تغییر خودکار تم شب و روز بر اساس ساعت"), r.autoNightByClock) { vm.setAutoNightByClock(it) }
+        // Astronomical GPS Sunrise / Sunset Auto Day/Night Mode (NOAA offline solar math!)
+        DashCard(backgroundColor = p.track.copy(alpha = 0.65f), radius = 16.dp, topAccentBar = p.cool) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("تغییر خودکار تم شب و روز (طلوع و غروب خورشید GPS)", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("طلوع \u2066${r.sunriseLabel}\u2069 · غروب \u2066${r.sunsetLabel}\u2069", style = tabularNumberStyle(12f, FontWeight.Bold, p.cool))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AutoNightMode.entries.forEach { mode ->
+                            DashActionButton(
+                                label = mode.labelFa,
+                                accent = r.autoNightMode == mode,
+                                height = 38.dp,
+                                modifier = Modifier.weight(1f),
+                                onClick = { vm.setAutoNightMode(mode) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
         SettingSwitchRow(tr("Speed-Sensitive Volume (GALA / SCV above 60 & 100 km/h)", "افزایش خودکار صدا با بالا رفتن سرعت (SCV)"), r.speedSensitiveVolume) { vm.setSpeedSensitiveVolume(it) }
         SettingSwitchRow(tr("Low Car Battery Guard (Alert below 11.8V)", "هشدار افت ولتاژ باتری خودرو (زیر 11.8V)"), r.lowVoltageGuardEnabled) { vm.setLowVoltageGuard(it) }
         SettingSwitchRow(tr("Haptic Tick Feedback on On-Screen Rotary Dials", "لرزش هپتیک هنگام چرخاندن ولوم روی صفحه"), r.hapticOnScreenKnobs) { vm.setHapticOnScreenKnobs(it) }
@@ -727,6 +810,50 @@ private fun VoiceAndMapsTab(state: DashUiState, vm: DashViewModel) {
                     )
                     DashActionButton(label = tr("Talk to Arsin Now", "صحبت با آرسین"), icon = Icons.Rounded.Mic, accent = state.assistantWakeTrained, height = 40.dp, onClick = { vm.startVoiceAssistant() })
                     DashActionButton(label = tr("Test \"Car Status\"", "تست وضعیت"), height = 40.dp, onClick = { vm.submitVoiceText("هی آرسین وضعیت ماشین") })
+                }
+            }
+        }
+
+        // Offline Iran & Regional Map Downloader Card (SQLite OSMDroid Cache)
+        val om = state.offlineMap
+        DashCard(radius = 18.dp, topAccentBar = p.warn) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("مدیر دانلود نقشه آفلاین ایران (بدون اینترنت)", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("حجم کش: \u2066${"%.1f".format(om.cacheSizeMb)} MB\u2069", style = tabularNumberStyle(12f, FontWeight.Bold, p.warn))
+                    }
+                    Text(om.statusText, color = if (om.downloading) p.warn else p.acc, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    if (om.downloading && om.totalTiles > 0) {
+                        LinearProgressIndicator(
+                            progress = { (om.downloadedTiles.toFloat() / om.totalTiles.toFloat()).coerceIn(0f, 1f) },
+                            color = p.warn,
+                            trackColor = p.track,
+                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                        )
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            DashPill("اطراف GPS فعلی", p.acc, p.onAcc, onClick = { vm.downloadCurrentGpsOfflineArea() })
+                        }
+                        items(OfflineTileMath.defaultIranPresets()) { preset ->
+                            val done = preset.id in om.downloadedRegionIds
+                            DashPill(
+                                text = "${preset.nameFa}${if (done) " ✓" else ""}",
+                                backgroundColor = if (done) p.accSoft else p.track,
+                                foregroundColor = if (done) p.acc else p.tx,
+                                onClick = { if (!om.downloading) vm.downloadOfflineRegion(preset) }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (om.downloading) {
+                            DashActionButton(label = "توقف دانلود", danger = true, height = 36.dp, onClick = { vm.cancelOfflineDownload() })
+                        }
+                        if (om.cacheSizeMb > 0.1f) {
+                            DashActionButton(label = "پاکسازی کش آفلاین", danger = true, height = 36.dp, onClick = { vm.clearOfflineMapCache() })
+                        }
+                    }
                 }
             }
         }

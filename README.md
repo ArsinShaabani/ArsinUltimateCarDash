@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/ArsinShaabani/ArsinUltimateCarDash/actions"><img src="https://img.shields.io/github/actions/workflow/status/ArsinShaabani/ArsinUltimateCarDash/android-ci.yml?label=Android%20CI&style=flat-square" alt="Android CI" /></a>
-  <img src="https://img.shields.io/badge/Release-v3.2.0%20Themes%20%26%205--Router%20Pro-7BC96A?style=flat-square" alt="v3.2.0" />
+  <img src="https://img.shields.io/badge/Release-v3.3.0%20StradaOS%20Suite%20%2B%20ArsinCarPlay-7BC96A?style=flat-square" alt="v3.3.0" />
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-48E6FE?style=flat-square" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Maps-Dual%20Engine%203D%20Buildings%20%2B%202D%20Offline-FFC107?style=flat-square" alt="3D Maps" />
   <img src="https://img.shields.io/badge/Avenrix-Product%20%26%20Tech%20Portal-A855F7?style=flat-square" alt="Avenrix" />
@@ -33,9 +33,9 @@
 
 **ArsinUltimateCarDash** هر مانیتور افترمارکت اندرویدی اقتصادی (حتی با ۲ گیگابایت رم و اندروید ۸) و هر گوشی اندرویدی را به یک **سیستم‌عامل کابین هوشمند تجاری و پرچمدار** تبدیل می‌کند — با **۲۸ اپلیکیشن کاملاً واقعی و عملیاتی** (صفر دکمه نمایشی!)، **مسیریاب سه‌بعدی با نمای واقعی ساختمان‌ها (۷ نقشه قابل انتخاب)** و آماده عرضه تجاری و ناوگانی برای **آونریکس (Avenrix)**.
 
-| شاخص کلیدی محصول | مشخصات واقعی پیاده‌سازی‌شده (`v3.1.0 3D Buildings Flagship`) |
+| شاخص کلیدی محصول | مشخصات واقعی پیاده‌سازی‌شده (`v3.3.0 StradaOS Suite + ArsinCarPlay Companion`) |
 |---|---|
-| **گستره امکانات واقعی** | **۲۸ اپلیکیشن ۱۰۰٪ عملیاتی**: کاکپیت CNC با ۲۴ نگین ۳۶۰°، **مسیریاب دو-موتوره سه‌بعدی با ساختمان‌های واقعی (MapLibre 3D + OSMDroid 2D، ۷ نقشه، چندمسیره)**، دستیار صوتی بی‌صدا DSP، استریم زنده بی‌خطا (تا ۲۵۰ MB ویدیو)، دیاگ فارسی، داینو/تیونینگ، هواشناسی زنده، رادار پرواز ADS-B، رادیو اینترنتی زنده، دش‌کم MP4، مخاطبین گوشی، TPMS بلوتوث واقعی |
+| **گستره امکانات واقعی** | **۲۸ اپلیکیشن ۱۰۰٪ عملیاتی**: کاکپیت ۶-تمه، **مسیریاب ۵-موتوره سه‌بعدی با ساختمان‌های واقعی + قفل سریع چندمنبعه GPS/Fused + دانلودر نقشه آفلاین ایران + دوربین سرعت و محدودیت سرعت OSM**، **نوار پایین قابل شخصی‌سازی (اپ داخلی یا اندرویدی)**، **تم شب/روز خودکار بر اساس طلوع و غروب نجومی GPS**، **پخش بلوتوث AVRCP مانیتورهای چینی (FYT/Topway/NWD)**، **یادآورهای سفارشی سرویس و بیمه**، **اپ مکمل [`ArsinCarPlay`](https://github.com/ArsinShaabani/ArsinCarPlay)**، دیاگ فارسی ۲۰۶، داینو/تیونینگ، هواشناسی، تلفن و اعلان‌های زنده |
 | **عملکرد و سازگاری** | `Android 8.0–15` · موتور سه‌بعدی `MapLibre 11.12` (GLES 3.0+) با **پشتیبان خودکار ۲بعدی آفلاین OSMDroid** برای مانیتورهای قدیمی GLES 2.0 · ماژول‌های اختیاری با `0 MB RAM` در حالت خاموش |
 | **دیاگ و شبکه خودرو** | پشتیبانی بومی **`YMOBD B02-V` (BLE 5.1)** + **ELM327 SPP** · ۱۲ پروفایل خودرو (۷ نسخه پژو ۲۰۶) · دیکود بدنه CAN + یادگیرنده زنده `Auto-Learner` · حسگرهای زنده GPS+IMU گوشی پیش از اتصال OBD |
 | **ایمنی، کیوسک و OTA** | تأیید دو مرحله‌ای ویرایش ECU + قفل سرعت `>3 km/h` · سپر ایمنی MCU مانیتورهای چینی · **آپدیت خودکار OTA از گیت‌هاب با امضای یکپارچه** |
@@ -58,9 +58,13 @@
 | :---: | :---: |
 | ![مسیریاب سه‌بعدی روز](docs/images/real_nav_3d_day.png) | ![استریم زنده بی‌خطای تصویر روی Live Cast Studio](docs/images/real_livecast_received.png) |
 
-| گالری ۶ تم زنده داشبورد (الهام از StradaOS) + تنظیم اندازه فونت کل سیستم و مدیریت | حالت ۴: میرورکست (Miracast / Wi-Fi Direct) + تمام‌صفحه AirPlay Pro |
+| گالری ۶ تم زنده داشبورد + شخصی‌سازی ۶ میانبر نوار پایین (Dock) و تنظیم فونت | مرکز ۴-حالته CarPlay & Cast (`ArsinCarPlay` بدون چیپ، چیپ MFi، Carlinkit و Miracast) |
 | :---: | :---: |
-| ![گالری ۶ تم داشبورد و تنظیم فونت](docs/images/real_theme_gallery.png) | ![میرورکست و AirPlay Pro تمام‌صفحه](docs/images/real_miracast_hub.png) |
+| ![گالری تم و شخصی‌سازی نوار پایین](docs/images/real_v330_dock_settings.png) | ![مرکز اتصال ArsinCarPlay و Carlinkit](docs/images/real_v330_carplay_hub.png) |
+
+| دانلودر نقشه آفلاین شهرها و جاده‌های ایران + قفل سریع GPS و هشدار دوربین OSM | تغییر خودکار شب و روز بر اساس طلوع و غروب خورشید GPS (نجومی آفلاین) |
+| :---: | :---: |
+| ![نقشه آفلاین ایران و GPS دقیق تهران](docs/images/real_v330_offline_iran.png) | ![طلوع و غروب نجومی GPS در قوانین هوشمند](docs/images/real_v330_solar_rules.png) |
 
 | تلفن واقعی با مخاطبین گوشی، تاریخچه تماس و سرویس اعلان‌های زنده اندروید | هواشناسی زنده GPS (فعلی + ۱۰ ساعته + ۵ روزه از Open-Meteo) |
 | :---: | :---: |

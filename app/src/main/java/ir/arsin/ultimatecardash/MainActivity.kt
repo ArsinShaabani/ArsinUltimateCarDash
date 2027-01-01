@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         applyHeadUnitWindowFlags()
         vm.refreshSystemInfo()
+        vm.refreshLocationBinding()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
     private fun requestEssentialPermissionsIfNeeded() {
         val needed = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CAMERA,
             Manifest.permission.READ_CONTACTS,

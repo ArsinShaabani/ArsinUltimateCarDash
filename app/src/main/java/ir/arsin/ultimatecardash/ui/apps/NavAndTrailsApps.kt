@@ -1,7 +1,9 @@
 package ir.arsin.ultimatecardash.ui.apps
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.ColorMatrix
@@ -9,6 +11,9 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.graphics.drawable.BitmapDrawable
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,9 +45,13 @@ import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocalCafe
@@ -58,6 +67,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RoundaboutRight
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Straight
@@ -69,9 +79,11 @@ import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -110,6 +122,7 @@ import ir.arsin.ultimatecardash.core.RouteSummary
 import ir.arsin.ultimatecardash.core.tabularNumberStyle
 import ir.arsin.ultimatecardash.core.tr
 import ir.arsin.ultimatecardash.hardware.NavigationMath
+import ir.arsin.ultimatecardash.hardware.OfflineTileMath
 import ir.arsin.ultimatecardash.ui.chrome.DashActionButton
 import ir.arsin.ultimatecardash.ui.chrome.DashCard
 import ir.arsin.ultimatecardash.ui.chrome.DashPill
@@ -166,10 +179,33 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
     var searchOpen by remember { mutableStateOf(false) }
     var stepsOpen by remember { mutableStateOf(false) }
     var stylePickerOpen by remember { mutableStateOf(false) }
+    var offlinePickerOpen by remember { mutableStateOf(false) }
     var pinTapMode by remember { mutableStateOf(false) }
     var followVehicle by remember { mutableStateOf(true) }
+    var centeredOnFirstFix by remember { mutableStateOf(false) }
     var overviewTrigger by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
+
+    val locPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        vm.onPermissionsGranted()
+        vm.requestFreshGpsFix()
+        followVehicle = true
+    }
+
+    // Automatically re-center map the moment the first real GPS / Fused location fix arrives!
+    LaunchedEffect(state.gps.hasFix) {
+        if (state.gps.hasFix && !centeredOnFirstFix) {
+            centeredOnFirstFix = true
+            followVehicle = true
+        }
+    }
+
+    // Ensure Location binding is fresh whenever user enters the Navigation screen
+    LaunchedEffect(Unit) {
+        vm.refreshLocationBinding()
+    }
 
     val supportsGlEs3 = remember(context) { isOpenGlEs3Supported(context) }
     val effectiveCartoKey = remember(state.cartoApiKeyOverride) {
@@ -229,16 +265,61 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
             )
         }
 
-        // Pin-Drop Mode Banner
-        if (pinTapMode) {
-            DashPill(
-                text = "روی هر خیابان روی نقشه لمس کنید تا مسیر کشیده شود (یا لمس طولانی)",
-                backgroundColor = p.cool,
-                foregroundColor = Color.Black,
-                icon = Icons.Rounded.PinDrop,
-                onClick = { pinTapMode = false },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp)
-            )
+        // Pin-Drop Mode Banner OR GPS Permission / GPS Off Actionable Banner OR OSM Speed Camera/Bump Alert!
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 50.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!state.gps.permissionGranted) {
+                    DashPill(
+                        text = "دسترسی موقعیت (GPS) داده نشده — لمس برای اعطا و یافتن مکان شما",
+                        backgroundColor = p.heat,
+                        foregroundColor = Color.White,
+                        icon = Icons.Rounded.GpsOff,
+                        onClick = {
+                            locPermLauncher.launch(
+                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                            )
+                        }
+                    )
+                } else if (!state.gps.locationEnabled) {
+                    DashPill(
+                        text = "سرویس مکان‌یاب (GPS) دستگاه خاموش است — لمس برای روشن کردن",
+                        backgroundColor = p.warn,
+                        foregroundColor = Color.Black,
+                        icon = Icons.Rounded.GpsOff,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    )
+                }
+
+                val hz = state.roadSafety.nearestHazard
+                if (hz != null && state.roadSafety.nearestHazardDistM > 0) {
+                    DashPill(
+                        text = "${hz.labelFa} · در \u2066${state.roadSafety.nearestHazardDistM} m\u2069",
+                        backgroundColor = if (hz.type == "camera") p.heat else p.warn,
+                        foregroundColor = if (hz.type == "camera") Color.White else Color.Black,
+                        icon = Icons.Rounded.Warning
+                    )
+                }
+
+                if (pinTapMode) {
+                    DashPill(
+                        text = "روی هر خیابان روی نقشه لمس کنید تا مسیر کشیده شود (یا لمس طولانی)",
+                        backgroundColor = p.cool,
+                        foregroundColor = Color.Black,
+                        icon = Icons.Rounded.PinDrop,
+                        onClick = { pinTapMode = false }
+                    )
+                }
+            }
         }
 
         // Top-Left: Pro Turn-by-Turn Maneuver HUD (with "Then Turn" + Multi-Route Picker) OR Search + POI Panel
@@ -492,7 +573,7 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
             }
         }
 
-        // Top-Right: Map Style Selector Button + 3D Buildings Quick Badge (Crisp Persian RTL!)
+        // Top-Right: Map Style Selector + Offline Iran Maps + 3D Buildings Quick Badge (Crisp Persian RTL!)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Row(
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 14.dp),
@@ -508,7 +589,16 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
                     backgroundColor = if (stylePickerOpen) p.cool else p.card.copy(alpha = 0.93f),
                     foregroundColor = if (stylePickerOpen) Color.Black else p.cool,
                     borderColor = p.cool.copy(alpha = 0.45f),
-                    onClick = { stylePickerOpen = !stylePickerOpen }
+                    onClick = { stylePickerOpen = !stylePickerOpen; offlinePickerOpen = false }
+                )
+                DashPill(
+                    text = if (state.offlineMap.downloading) "آفلاین ${state.offlineMap.downloadedTiles}/${state.offlineMap.totalTiles}"
+                    else "نقشه آفلاین",
+                    icon = Icons.Rounded.CloudDownload,
+                    backgroundColor = if (offlinePickerOpen || state.offlineMap.downloading) p.warn else p.card.copy(alpha = 0.91f),
+                    foregroundColor = if (offlinePickerOpen || state.offlineMap.downloading) Color.Black else p.warn,
+                    borderColor = p.warn.copy(alpha = 0.45f),
+                    onClick = { offlinePickerOpen = !offlinePickerOpen; stylePickerOpen = false }
                 )
                 if (use3dVectorEngine) {
                     DashPill(
@@ -523,37 +613,80 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
             }
         }
 
-        // Bottom-Left: Crisp Automotive Speed + GPS Telemetry Pod
-        DashCard(
-            radius = 20.dp,
-            backgroundColor = p.card.copy(alpha = 0.92f),
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 86.dp)
+        // Bottom-Left: Crisp Automotive Speed + OSM Red-Ring Road Speed Limit Sign + Real GPS Provider Telemetry Pod
+        Row(
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 86.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                val rawSpd = when {
-                    route?.simulationActive == true -> route.simulationSpeedKmh
-                    state.obd.connected -> state.obd.speedKmh.toFloat()
-                    else -> state.gps.speedKmh
-                }
-                val spd = if (state.metricUnits) rawSpd.roundToInt() else (rawSpd * 0.621371f).roundToInt()
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$spd", style = tabularNumberStyle(28f, FontWeight.ExtraBold, if (state.speedWarningActive) p.heat else p.tx))
-                    Text(if (state.metricUnits) "km/h" else "mph", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-                Column {
+            val roadLimit = state.roadSafety.roadSpeedLimitKmh
+            if (roadLimit > 0) {
+                val rawCur = if (state.obd.connected) state.obd.speedKmh else state.gps.speedKmh.roundToInt()
+                val exceeding = rawCur > roadLimit + 5
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(if (exceeding) Color(0xFFFFE4E6) else Color.White)
+                        .border(6.dp, Color(0xFFDC2626), CircleShape)
+                        .clickable { vm.refreshRoadHazardsNow() },
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = if (route?.simulationActive == true) "SIM DRIVE"
-                        else if (use3dVectorEngine) "3D GL · ${if (state.gps.hasFix) "GPS" else "READY"}"
-                        else if (state.gps.hasFix) "GPS LOCK · ${state.gps.satellites}" else "2D HD READY",
-                        color = if (route?.simulationActive == true) p.warn else p.acc,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        text = "$roadLimit",
+                        style = tabularNumberStyle(20f, FontWeight.ExtraBold, Color.Black)
                     )
-                    Text("${state.gps.altitudeM.roundToInt()} m · ${carBearing.roundToInt()}°", style = tabularNumberStyle(12f, FontWeight.Bold, p.tx))
+                }
+            }
+
+            DashCard(
+                radius = 20.dp,
+                backgroundColor = p.card.copy(alpha = 0.92f),
+                onClick = { vm.refreshRoadHazardsNow() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    val rawSpd = when {
+                        route?.simulationActive == true -> route.simulationSpeedKmh
+                        state.obd.connected -> state.obd.speedKmh.toFloat()
+                        else -> state.gps.speedKmh
+                    }
+                    val spd = if (state.metricUnits) rawSpd.roundToInt() else (rawSpd * 0.621371f).roundToInt()
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$spd", style = tabularNumberStyle(28f, FontWeight.ExtraBold, if (state.speedWarningActive) p.heat else p.tx))
+                        Text(if (state.metricUnits) "km/h" else "mph", color = p.tx2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column {
+                        val gpsLabel = when {
+                            route?.simulationActive == true -> "SIM DRIVE"
+                            !state.gps.permissionGranted -> "NO GPS PERM"
+                            !state.gps.locationEnabled -> "GPS OFF"
+                            state.gps.hasFix -> {
+                                val prov = state.gps.provider.uppercase().ifBlank { "GPS" }
+                                val accStr = "±${state.gps.accuracyM.roundToInt()}m"
+                                if (state.gps.satellites > 0) "$prov · ${state.gps.satellites} SAT · $accStr" else "$prov LOCK · $accStr"
+                            }
+                            else -> "SEARCHING GPS..."
+                        }
+                        Text(
+                            text = gpsLabel,
+                            color = when {
+                                route?.simulationActive == true -> p.warn
+                                !state.gps.permissionGranted || !state.gps.locationEnabled -> p.heat
+                                state.gps.hasFix -> p.acc
+                                else -> p.cool
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text("${state.gps.altitudeM.roundToInt()} m · ${carBearing.roundToInt()}°", style = tabularNumberStyle(12f, FontWeight.Bold, p.tx))
+                        if (state.roadSafety.cachedHazardsCount > 0) {
+                            Text("OSM · ${state.roadSafety.cachedHazardsCount} دوربین/سرعت‌گیر", color = p.cool, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -616,7 +749,119 @@ fun NavMapApp(state: DashUiState, vm: DashViewModel) {
             )
             MapFab(icon = Icons.Rounded.Add, onClick = { vm.setMapZoom(state.mapZoom + 1.0) })
             MapFab(icon = Icons.Rounded.Remove, onClick = { vm.setMapZoom(state.mapZoom - 1.0) })
-            MapFab(icon = Icons.Rounded.MyLocation, active = followVehicle, onClick = { followVehicle = true; vm.setMapZoom(if (use3dVectorEngine) 17.0 else 16.0) })
+            MapFab(
+                icon = Icons.Rounded.MyLocation,
+                active = followVehicle && state.gps.hasFix,
+                danger = !state.gps.permissionGranted || !state.gps.locationEnabled,
+                onClick = {
+                    if (!state.gps.permissionGranted) {
+                        locPermLauncher.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        )
+                    } else if (!state.gps.locationEnabled) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    } else {
+                        vm.requestFreshGpsFix()
+                        followVehicle = true
+                        vm.setMapZoom(if (use3dVectorEngine) 17.0 else 16.0)
+                    }
+                }
+            )
+        }
+
+        // Floating Offline Iran & Regional Map Pack Downloader Drawer!
+        if (offlinePickerOpen) {
+            val om = state.offlineMap
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                DashCard(
+                    radius = 22.dp,
+                    backgroundColor = p.card.copy(alpha = 0.97f),
+                    borderColor = p.warn.copy(alpha = 0.55f),
+                    topAccentBar = p.warn,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 96.dp, end = 68.dp)
+                        .width(366.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(418.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("دانلود نقشه آفلاین ایران (بدون اینترنت)", color = p.tx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                            Icon(Icons.Rounded.Close, null, tint = p.tx2, modifier = Modifier.size(20.dp).clickable { offlinePickerOpen = false })
+                        }
+                        Text(
+                            "${om.statusText} · حجم کش: \u2066${"%.1f".format(om.cacheSizeMb)} MB\u2069",
+                            color = if (om.downloading) p.warn else p.acc,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (om.downloading && om.totalTiles > 0) {
+                            LinearProgressIndicator(
+                                progress = { (om.downloadedTiles.toFloat() / om.totalTiles.toFloat()).coerceIn(0f, 1f) },
+                                color = p.warn,
+                                trackColor = p.track,
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                            )
+                            DashActionButton(label = "توقف دانلود", danger = true, height = 34.dp, modifier = Modifier.fillMaxWidth(), onClick = { vm.cancelOfflineDownload() })
+                        }
+
+                        DashActionButton(
+                            label = "دانلود اطراف موقعیت فعلی GPS (زوم ۱۱ تا ۱۵)",
+                            icon = Icons.Rounded.GpsFixed,
+                            accent = true,
+                            height = 38.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { vm.downloadCurrentGpsOfflineArea() }
+                        )
+
+                        OfflineTileMath.defaultIranPresets().forEach { preset ->
+                            val isDone = preset.id in om.downloadedRegionIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isDone) p.accSoft else p.track.copy(alpha = 0.75f))
+                                    .clickable(enabled = !om.downloading) { vm.downloadOfflineRegion(preset) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(preset.nameFa, color = p.tx, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("زوم \u2066${preset.minZoom}-${preset.maxZoom}\u2069 · حدود \u2066~${preset.approxSizeMb} MB\u2069", color = p.tx2, fontSize = 10.sp)
+                                }
+                                Icon(
+                                    if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.CloudDownload,
+                                    null,
+                                    tint = if (isDone) p.acc else p.cool,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (om.cacheSizeMb > 0.1f) {
+                            DashActionButton(
+                                label = "پاکسازی کل کش نقشه آفلاین",
+                                icon = Icons.Rounded.Delete,
+                                danger = true,
+                                height = 34.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { vm.clearOfflineMapCache() }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Floating 7-Map Style Picker Drawer (rendered cleanly above map & clear of right-edge FAB rail!)

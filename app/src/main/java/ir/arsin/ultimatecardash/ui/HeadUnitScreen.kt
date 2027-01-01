@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -94,9 +94,8 @@ fun HeadUnitScreen(
 ) {
     val p = LocalDashPalette.current
     val isHud = !state.launcherOpen && state.activeApp == DashAppId.HUD
-    val isCarPlayFullscreen = !state.launcherOpen && state.activeApp == DashAppId.CARPLAY && state.carPlay.airCastFullscreen
     val fullBleed = !state.launcherOpen &&
-        (state.activeApp == DashAppId.NAV || isHud || isCarPlayFullscreen || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
+        (state.activeApp == DashAppId.NAV || isHud || (state.activeApp == DashAppId.VIDEOS && state.videoFullscreen))
 
     Box(
         modifier = Modifier
@@ -154,7 +153,6 @@ fun HeadUnitScreen(
         // Optional Always-Floating On-Screen Haptic Rotary Dials over any non-fullscreen app
         if (state.onScreenKnobsMode == OnScreenKnobsMode.ALWAYS_VISIBLE &&
             !state.videoFullscreen &&
-            !isCarPlayFullscreen &&
             !isHud &&
             !state.launcherOpen
         ) {
@@ -182,8 +180,8 @@ fun HeadUnitScreen(
             )
         }
 
-        // Top StatusBar & Bottom Bar (hidden only during fullscreen video, fullscreen AirPlay/Miracast, or Night HUD)
-        if (!state.videoFullscreen && !isCarPlayFullscreen && !isHud) {
+        // Top StatusBar & Bottom Bar (hidden only during fullscreen video or Night HUD)
+        if (!state.videoFullscreen && !isHud) {
             StatusBar(
                 state = state,
                 onToggleBlackout = { vm.toggleScreenBlackout() },
@@ -197,7 +195,7 @@ fun HeadUnitScreen(
 
             BottomBar(
                 state = state,
-                onOpenApp = { vm.openApp(it) },
+                onOpenDockSlot = { vm.openDockSlot(it) },
                 onToggleLauncher = { vm.toggleLauncher() },
                 onToggleKnobPanel = { vm.toggleKnobPanel(it) },
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -265,7 +263,7 @@ fun HeadUnitScreen(
 
         // Live Incoming Phone Notification Banner (WhatsApp, Telegram, SMS, Calls — with 1-tap Persian TTS!)
         state.incomingNotification?.let { notif ->
-            if (!isHud && !isCarPlayFullscreen) {
+            if (!isHud) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     DashCard(
                         modifier = Modifier
@@ -290,7 +288,7 @@ fun HeadUnitScreen(
                                 }
                             }
                             Icon(
-                                Icons.Rounded.VolumeUp,
+                                Icons.AutoMirrored.Rounded.VolumeUp,
                                 contentDescription = "Read aloud",
                                 tint = p.acc,
                                 modifier = Modifier.size(22.dp).clickable { vm.readNotificationAloud(notif) }
